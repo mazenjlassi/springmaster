@@ -1,0 +1,321 @@
+- title: Spring IoC Container and the ApplicationContext
+  slug: spring-ioc-container
+  difficulty: EASY
+  estimatedMinutes: 8
+  displayOrder: 1
+  shortExplanation: >-
+    The IoC container is the runtime that instantiates, wires and manages the lifecycle of your beans.
+    BeanFactory is the basic contract; ApplicationContext adds events, internationalization, resource loading and
+    eager singleton initialization. Inversion of Control means the container, not your code, controls object creation.
+  keyConcepts:
+    - "Inversion of Control - the container creates and wires objects instead of classes calling new on their collaborators"
+    - Bean definitions come from stereotypes (@Component, @Service, @Repository, @Controller), @Bean factory methods and auto-configuration
+    - ApplicationContext is a BeanFactory plus events, resources, i18n and environment abstraction
+    - Singleton beans are instantiated eagerly at startup by default, so wiring errors fail fast
+    - Dependencies should be injected, not pulled with getBean() (service locator anti-pattern)
+  importantAnnotations:
+    - "@SpringBootApplication"
+    - "@Configuration"
+    - "@Bean"
+    - "@Component"
+    - "@ComponentScan"
+    - "@Autowired"
+  codeExample: |-
+    @Configuration
+    class AppConfig {
+        @Bean
+        Clock clock() {
+            return Clock.systemUTC();
+        }
+
+        @Bean
+        GreetingService greetingService(Clock clock) { // parameter injected by the container
+            return new GreetingService(clock);
+        }
+    }
+
+    @SpringBootApplication
+    public class Application {
+        public static void main(String[] args) {
+            try (ConfigurableApplicationContext ctx = SpringApplication.run(Application.class, args)) {
+                GreetingService service = ctx.getBean(GreetingService.class);
+                System.out.println(service.greet("Spring"));
+            }
+        }
+    }
+  commonMistakes:
+    - Calling new on a class that should be a managed bean, bypassing dependency injection and AOP proxies
+    - Storing the ApplicationContext and using getBean() as a service locator throughout the codebase
+    - Registering the same bean twice (component scan and an explicit @Bean) and hitting NoUniqueBeanDefinitionException
+    - Expecting @Bean methods to behave like ordinary method calls; calls between @Bean methods are intercepted by the CGLIB configuration proxy
+  diagrams:
+    - title: From SpringApplication.run to ready beans
+      description: How the container discovers bean definitions and instantiates singletons at startup.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["SpringApplication.run()"] --> B["Create ApplicationContext"]
+          B --> C["Component scan and @Configuration classes"]
+          C --> D["Register BeanDefinitions (@Component, @Bean, auto-configuration)"]
+          D --> E["Invoke BeanFactoryPostProcessors"]
+          E --> F["Instantiate singleton beans and inject dependencies"]
+          F --> G["Initialize beans, AOP proxies and lifecycle callbacks"]
+          G --> H["Publish ContextRefreshedEvent and ApplicationReadyEvent"]
+          H --> I["Application ready - getBean() returns wired beans"]
+
+- title: Dependency Injection - Constructor, Setter and Field
+  slug: dependency-injection
+  difficulty: EASY
+  estimatedMinutes: 8
+  displayOrder: 2
+  shortExplanation: >-
+    Dependency Injection is how the container supplies a bean's collaborators. Constructor injection makes dependencies
+    explicit, supports final fields and fails fast at startup; setter and field injection hide requirements and make
+    testing harder. Prefer constructor injection, and resolve ambiguity with @Qualifier or @Primary.
+  keyConcepts:
+    - "Constructor injection - dependencies are final, required and visible in the signature; a single constructor needs no @Autowired"
+    - Setter injection suits optional or reconfigurable dependencies
+    - Field injection is concise but hides dependencies, prevents final fields and requires reflection in tests
+    - "@Qualifier selects a bean by name; @Primary marks the default candidate when several exist"
+    - Optional, ObjectProvider or @Nullable express optional dependencies
+  importantAnnotations:
+    - "@Autowired"
+    - "@Qualifier"
+    - "@Primary"
+    - "@Value"
+    - "@Inject"
+  codeExample: |-
+    @Service
+    public class OrderService {
+        private final PaymentGateway gateway;
+        private final Clock clock;
+
+        // Single constructor: @Autowired is optional since Spring 4.3
+        public OrderService(PaymentGateway gateway, Clock clock) {
+            this.gateway = gateway;
+            this.clock = clock;
+        }
+    }
+
+    @Configuration
+    class PaymentConfig {
+        @Bean
+        @Primary
+        PaymentGateway stripeGateway() {
+            return new StripeGateway();
+        }
+
+        @Bean
+        PaymentGateway inMemoryGateway() {
+            return new InMemoryGateway();
+        }
+    }
+  commonMistakes:
+    - Using field injection and then instantiating the class with new in tests, leaving dependencies null
+    - Having two candidates without @Primary or @Qualifier, causing NoUniqueBeanDefinitionException
+    - Constructor-injecting so many collaborators that the class clearly has too many responsibilities
+    - Circular constructor dependencies - Spring Boot 2.6+ rejects circular references by default
+  diagrams:
+    - title: Injection styles and container wiring
+      description: The container resolves collaborators and injects them through constructors, setters or fields.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          subgraph Container["Spring IoC Container"]
+            C["OrderService"] --> A["PaymentGateway bean (@Primary)"]
+            C --> B["Clock bean"]
+          end
+          subgraph Styles["Injection styles"]
+            CI["Constructor - final, required, testable (preferred)"]
+            SI["Setter - optional or mutable"]
+            FI["Field - hidden dependency, avoid"]
+          end
+          Container -.-> CI
+
+- title: Bean Scopes and Lifecycle
+  slug: bean-lifecycle
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 3
+  shortExplanation: >-
+    Spring calls lifecycle callbacks around bean creation and destruction. Singleton, the default scope, creates one
+    instance per container; prototype creates a new instance per lookup; web scopes live for a request, session or
+    application. Know the order of post-processors and callbacks because AOP proxies wrap beans before initialization finishes.
+  keyConcepts:
+    - "Lifecycle order - instantiate, populate dependencies, Aware callbacks, BeanPostProcessor before, @PostConstruct, BeanPostProcessor after (AOP proxy), bean ready, @PreDestroy on shutdown"
+    - Singleton beans are destroyed with the context; prototype beans are not destroyed by Spring
+    - Injecting a shorter-lived bean (request scope) into a singleton requires a scoped proxy or ObjectProvider
+    - The constructor runs before field injection, so injected fields are null inside constructors
+    - Initialization logic that needs dependencies belongs in @PostConstruct
+  importantAnnotations:
+    - "@Component"
+    - "@Scope"
+    - "@PostConstruct"
+    - "@PreDestroy"
+    - "@Lazy"
+    - "@Autowired"
+  codeExample: |-
+    @Component
+    public class CacheWarmer {
+        private final TopicRepository repository;
+        private List<Topic> warm = List.of();
+
+        public CacheWarmer(TopicRepository repository) { // constructor injection is complete here
+            this.repository = repository;
+        }
+
+        @PostConstruct
+        void warmUp() {          // runs after dependency injection, before the bean is served
+            warm = repository.findAll();
+        }
+
+        @PreDestroy
+        void clear() {           // runs on context shutdown for singleton beans only
+            warm = List.of();
+        }
+    }
+  commonMistakes:
+    - Using @Autowired fields inside the constructor - they are still null at that point
+    - Expecting @PreDestroy on prototype beans; Spring does not manage their destruction
+    - Injecting a request-scoped bean directly into a singleton without a scoped proxy, leaving one stale instance
+    - Performing heavy I/O in constructors, which makes startup slow and tests harder to control
+  diagrams:
+    - title: Bean lifecycle callbacks
+      description: Order of instantiation, post-processors, initialization and destruction for a singleton bean.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Instantiate bean"] --> B["Populate dependencies (constructor + injection)"]
+          B --> C["Aware callbacks (BeanNameAware, ApplicationContextAware)"]
+          C --> D["BeanPostProcessor.postProcessBeforeInitialization"]
+          D --> E["@PostConstruct / InitializingBean.afterPropertiesSet"]
+          E --> F["BeanPostProcessor.postProcessAfterInitialization - AOP proxy created"]
+          F --> G["Bean ready for use"]
+          G --> H["Context closes"]
+          H --> I["@PreDestroy / DisposableBean.destroy"]
+          I --> J["Singleton destroyed"]
+
+- title: Spring Boot Auto-Configuration
+  slug: auto-configuration
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 4
+  shortExplanation: >-
+    @SpringBootApplication combines @SpringBootConfiguration, @ComponentScan and @EnableAutoConfiguration.
+    Auto-configuration loads candidate @AutoConfiguration classes listed in
+    META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports and applies each one only when
+    its conditions match. Your own beans win because auto-configuration backs off with @ConditionalOnMissingBean.
+  keyConcepts:
+    - "@SpringBootApplication = @SpringBootConfiguration + @ComponentScan + @EnableAutoConfiguration"
+    - Auto-configurations are @AutoConfiguration classes registered in AutoConfiguration.imports (Boot 3+; spring.factories before)
+    - "@ConditionalOnClass, @ConditionalOnMissingBean, @ConditionalOnProperty and @ConditionalOnWebApplication decide whether a configuration applies"
+    - User bean definitions are processed before auto-configurations, so defining your own bean replaces the default
+    - Run with --debug to print the CONDITIONS EVALUATION REPORT (positive and negative matches)
+    - Exclude a class with @SpringBootApplication(exclude = ...) or the spring.autoconfigure.exclude property
+  importantAnnotations:
+    - "@SpringBootApplication"
+    - "@EnableAutoConfiguration"
+    - "@AutoConfiguration"
+    - "@ConditionalOnClass"
+    - "@ConditionalOnMissingBean"
+    - "@ConditionalOnProperty"
+  codeExample: |-
+    @AutoConfiguration
+    @ConditionalOnClass(DataSource.class)
+    @EnableConfigurationProperties(DataSourceProperties.class)
+    public class MyDataSourceAutoConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(DataSource.class)
+        @ConditionalOnProperty(name = "my.datasource.enabled", havingValue = "true", matchIfMissing = true)
+        public DataSource dataSource(DataSourceProperties properties) {
+            return properties.initializeDataSourceBuilder().build();
+        }
+    }
+  commonMistakes:
+    - Expecting auto-configuration to scan your packages - your beans still need @ComponentScan and stereotypes
+    - Placing auto-configuration classes inside the application's scanned package; they belong in a separate module registered in AutoConfiguration.imports
+    - Redeclaring infrastructure beans without checking whether an auto-configuration already backs off on your bean
+    - Guessing why a bean is missing instead of reading the conditions evaluation report with --debug
+  diagrams:
+    - title: Auto-configuration resolution flow
+      description: How candidate auto-configurations are selected, filtered by conditions and overridden by user beans.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["@SpringBootApplication"] --> B["@EnableAutoConfiguration"]
+          B --> C["AutoConfigurationImportSelector"]
+          C --> D["Read AutoConfiguration.imports files"]
+          D --> E["Remove duplicates and excluded classes"]
+          E --> F{"Conditions match? @ConditionalOnClass / @ConditionalOnMissingBean / @ConditionalOnProperty"}
+          F -->|no| G["Skip configuration"]
+          F -->|yes| H["Register @Bean definitions"]
+          U["User @Bean / @Component definitions"] --> I["User beans win - auto-config backs off"]
+          H --> J["ApplicationContext ready"]
+          I --> J
+
+- title: Configuration Properties and Profiles
+  slug: configuration-properties-profiles
+  difficulty: MEDIUM
+  estimatedMinutes: 9
+  displayOrder: 5
+  shortExplanation: >-
+    Externalize configuration in application.yml, environment variables and command-line arguments. Type-safe
+    @ConfigurationProperties bind groups of properties with validation, while profiles activate environment-specific
+    files and beans. Keep secrets out of the repository and inject them through the environment.
+  keyConcepts:
+    - "Property precedence (high to low) - command-line args, environment variables, application-{profile}.yml, application.yml, defaults"
+    - Relaxed binding maps app.jwt.expiration-minutes, app.jwt.expirationMinutes and APP_JWT_EXPIRATION_MINUTES to the same field
+    - "@ConfigurationProperties works with records and constructor binding; register it with @ConfigurationPropertiesScan or @EnableConfigurationProperties"
+    - Activate profiles with spring.profiles.active; restrict beans with @Profile
+    - Validate properties with @Validated and Jakarta constraints so bad configuration fails at startup
+  importantAnnotations:
+    - "@ConfigurationProperties"
+    - "@ConfigurationPropertiesScan"
+    - "@EnableConfigurationProperties"
+    - "@Profile"
+    - "@Validated"
+    - "@Value"
+  codeExample: |-
+    @ConfigurationProperties(prefix = "app.jwt")
+    @Validated
+    public record JwtProperties(
+            @NotBlank String secret,
+            @Min(5) long expirationMinutes,
+            @NotBlank String issuer) {
+    }
+
+    @SpringBootApplication
+    @ConfigurationPropertiesScan
+    public class Application { }
+
+    # application.yml
+    # app:
+    #   jwt:
+    #     secret: ${JWT_SECRET}        # supplied by the environment, never committed
+    #     expiration-minutes: 60
+    #     issuer: springmaster
+  commonMistakes:
+    - Scattering @Value("${...}") lookups across classes instead of one typed, validated properties record
+    - Committing production secrets in application.yml and planning to override them later
+    - Forgetting to register the properties class or enable scanning, then wondering why the bean is missing
+    - Using profiles as a substitute for proper configuration management - too many profiles become untestable
+  diagrams:
+    - title: Property sources to typed configuration
+      description: How external configuration is resolved, bound and injected into beans.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["Command-line args"] --> E["Environment and PropertySources"]
+          B["Environment variables"] --> E
+          C["application-{profile}.yml"] --> E
+          D["application.yml and defaults"] --> E
+          E --> F["Binder with relaxed binding and placeholder resolution"]
+          F --> G["JwtProperties record"]
+          G --> H["@Validated constraints checked at startup"]
+          H --> I["Injected into JwtService, SecurityConfig, ..."]

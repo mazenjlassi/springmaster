@@ -1,0 +1,498 @@
+- title: Spring Data Repository Abstraction
+  slug: spring-data-repositories
+  difficulty: EASY
+  estimatedMinutes: 9
+  displayOrder: 1
+  shortExplanation: >-
+    Spring Data JPA generates repository implementations at runtime from interfaces you declare. Extending
+    JpaRepository gives CRUD, batch, flushing and paging methods; query methods are derived from their names or
+    declared with @Query. Methods are transactional by default (read-only for reads) through the JPA repository proxy.
+  keyConcepts:
+    - "Repository hierarchy - Repository > CrudRepository > ListCrudRepository / PagingAndSortingRepository > JpaRepository"
+    - Spring Data creates a proxy for your repository interface at startup; no implementation class is required
+    - Derived queries parse method names like findByCategorySlugAndDifficultyOrderByDisplayOrderAsc into JPQL
+    - "@Query lets you write JPQL or native SQL for complex cases; @Modifying is required for update and delete queries"
+    - findById returns Optional and executes a query; getReferenceById returns a lazy proxy and fails only when accessed if missing
+    - SimpleJpaRepository is annotated @Transactional(readOnly = true) at class level, so custom write methods need @Transactional
+  importantAnnotations:
+    - "@Repository"
+    - "@Query"
+    - "@Modifying"
+    - "@Param"
+    - "@Transactional"
+    - "@EntityGraph"
+  codeExample: |-
+    public interface TopicRepository extends JpaRepository<Topic, Long>, JpaSpecificationExecutor<Topic> {
+
+        Optional<Topic> findBySlug(String slug);
+
+        List<Topic> findByCategorySlugOrderByDisplayOrderAsc(String categorySlug);
+
+        boolean existsBySlug(String slug);
+
+        @Modifying(clearAutomatically = true, flushAutomatically = true)
+        @Query("update Topic t set t.estimatedMinutes = :minutes where t.slug = :slug")
+        int updateEstimatedMinutes(@Param("slug") String slug, @Param("minutes") int minutes);
+    }
+
+    @Service
+    class TopicService {
+        private final TopicRepository topics;
+
+        TopicService(TopicRepository topics) {
+            this.topics = topics;
+        }
+
+        @Transactional
+        TopicDetailResponse getOrFail(String slug) {
+            return topics.findBySlug(slug)
+                    .map(TopicDetailResponse::from)
+                    .orElseThrow(() -> new ResourceNotFoundException("Topic", slug));
+        }
+    }
+  commonMistakes:
+    - Putting @Repository on a class that also uses @Component, or manually implementing a repository interface when a derived query suffices
+    - Calling save() on an entity with a set id expecting an INSERT - Spring Data merges instead, so let ids be generated
+    - Forgetting @Transactional on a custom modifying @Query method, causing TransactionRequiredException at runtime
+    - Using findById inside a loop instead of findAllById or a join query, creating an N+1 pattern
+  diagrams:
+    - title: Spring Data repository proxy at runtime
+      description: How an interface method call is translated into a JPQL query and executed through EntityManager.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as TopicService
+          participant P as TopicRepository proxy
+          participant Q as Query lookup strategy
+          participant EM as EntityManager
+          participant DB as MySQL
+          S->>P: findBySlug("spring-ioc-container")
+          P->>Q: resolve query for method name
+          Q-->>P: JPQL select t from Topic t where t.slug = ?1
+          P->>EM: createQuery(jpql).setParameter(1, slug).getSingleResult()
+          EM->>DB: SELECT ... FROM topics WHERE slug = ?
+          DB-->>EM: row
+          EM-->>S: Optional.of(Topic)
+    - title: Repository interface hierarchy
+      description: The Spring Data JPA repository interfaces and their main capabilities.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart TD
+          R["Repository&lt;T, ID&gt; - marker"] --> CR["CrudRepository - save, findById, delete, existsById"]
+          CR --> LCR["ListCrudRepository - List-returning findAll"]
+          CR --> PSS["PagingAndSortingRepository - Page, Slice, Sort"]
+          LCR --> JP["JpaRepository - flush, saveAndFlush, deleteAllInBatch, getReferenceById"]
+          PSS --> JP
+          JP --> JSE["JpaSpecificationExecutor - dynamic Criteria queries"]
+          JP --> CQ["Custom fragment interface + impl"]
+
+- title: Entity Relationships and Cascade Rules
+  slug: entity-relationships
+  difficulty: MEDIUM
+  estimatedMinutes: 12
+  displayOrder: 2
+  shortExplanation: >-
+    JPA maps associations by ownership: the owning side declares the foreign key with @JoinColumn or mappedBy on
+    the inverse side. Fetch type defaults surprise people - @ManyToOne and @OneToOne are EAGER, while @OneToMany and
+    @ManyToMany are LAZY. Cascade and orphanRemoval propagate lifecycle operations and collection cleanup.
+  keyConcepts:
+    - The owning side holds the join column; mappedBy refers to the owning side's field and only describes the inverse side
+    - Default fetch types - @ManyToOne and @OneToOne EAGER, @OneToMany and @ManyToMany LAZY; set fetch = LAZY on @ManyToOne explicitly
+    - CascadeType PERSIST, MERGE, REMOVE, REFRESH, DETACH or ALL propagate operations from parent to children
+    - orphanRemoval = true deletes children removed from the collection, independent of CascadeType.REMOVE
+    - "@OneToMany with List needs @OrderBy to have deterministic order; avoid Set with mutable equals/hashCode on generated ids"
+    - Model large many-to-many associations with an explicit join entity when the relationship carries attributes
+  importantAnnotations:
+    - "@ManyToOne"
+    - "@OneToMany"
+    - "@OneToOne"
+    - "@ManyToMany"
+    - "@JoinColumn"
+    - "@OrderBy"
+    - "@Enumerated"
+  codeExample: |-
+    @Entity
+    class Topic {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        @ManyToOne(fetch = FetchType.LAZY, optional = false)
+        @JoinColumn(name = "category_id")
+        private Category category; // owning side - topics.category_id is the FK
+
+        @OneToMany(mappedBy = "topic", cascade = CascadeType.ALL, orphanRemoval = true)
+        @OrderBy("displayOrder ASC")
+        private List<TopicDiagram> diagrams = new ArrayList<>();
+
+        public void addDiagram(TopicDiagram diagram) {
+            diagrams.add(diagram);
+            diagram.setTopic(this); // keep both sides in sync
+        }
+
+        public void removeDiagram(TopicDiagram diagram) {
+            diagrams.remove(diagram);
+            diagram.setTopic(null);
+        }
+    }
+
+    @Entity
+    class TopicDiagram {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        @ManyToOne(fetch = FetchType.LAZY, optional = false)
+        @JoinColumn(name = "topic_id")
+        private Topic topic;
+    }
+  commonMistakes:
+    - Forgetting mappedBy on @OneToMany, which makes Hibernate create a second join table for the same relationship
+    - Leaving @ManyToOne at its default EAGER fetch and dragging whole object graphs through every query
+    - Saving only the child or only the collection side and expecting the foreign key to be populated - the owning side must be set
+    - Enabling CascadeType.REMOVE on @ManyToOne, which silently deletes shared parent rows
+  diagrams:
+    - title: Bidirectional OneToMany ownership
+      description: Category, Topic and TopicDiagram tables with owning sides and inverse mappedBy side.
+      diagramType: er
+      displayOrder: 1
+      mermaidCode: |-
+        erDiagram
+          CATEGORIES ||--o{ TOPICS : "has"
+          TOPICS ||--o{ TOPIC_DIAGRAMS : "owns (mappedBy topic)"
+          CATEGORIES {
+            bigint id PK
+            varchar name
+            varchar slug UK
+            int display_order
+          }
+          TOPICS {
+            bigint id PK
+            bigint category_id FK
+            varchar title
+            varchar slug UK
+            varchar difficulty
+            varchar short_explanation
+          }
+          TOPIC_DIAGRAMS {
+            bigint id PK
+            bigint topic_id FK
+            varchar title
+            varchar diagram_type
+            text mermaid_code
+            int display_order
+          }
+
+- title: Pagination and Sorting with Pageable
+  slug: pagination-and-sorting
+  difficulty: EASY
+  estimatedMinutes: 9
+  displayOrder: 3
+  shortExplanation: >-
+    Spring Data supports pagination directly in repository methods via Pageable. Spring MVC resolves page, size and
+    sort query parameters into a Pageable automatically. Page runs a count query and knows total pages; Slice runs
+    only the content query plus one extra row. Always cap page size and whitelist sortable properties in public APIs.
+  keyConcepts:
+    - "PageRequest.of(page, size, Sort.by(...)) creates a Pageable; page numbers are zero-based"
+    - "Page<T> returns content plus totalElements and totalPages (one extra count query); Slice<T> only knows hasNext"
+    - "@PageableDefault sets fallback page size, sort property and direction; spring.data.web.pageable.max-page-size caps requests"
+    - Sort properties refer to entity field names, so accepting arbitrary sort input allows probing internals or causing errors
+    - A unique tiebreaker in the sort (for example id) makes pagination stable when several rows share the sort value
+    - Map Page entities to PageResponse<Dto> at the API boundary - PageImpl serialization is not a stable contract
+  importantAnnotations:
+    - "@PageableDefault"
+    - "@SortDefault"
+    - "@Query"
+    - "@EntityGraph"
+  codeExample: |-
+    // Repository
+    Page<Topic> findByCategorySlug(String categorySlug, Pageable pageable);
+
+    @Query("select t from Topic t where t.difficulty = :difficulty")
+    Page<Topic> findByDifficulty(@Param("difficulty") Difficulty difficulty, Pageable pageable);
+
+    // Controller - Spring MVC resolves page, size and sort automatically
+    @GetMapping
+    PageResponse<TopicSummary> list(
+            @PageableDefault(size = 12, sort = "displayOrder", direction = Sort.Direction.ASC) Pageable pageable) {
+        if (pageable.getPageSize() > 50) {
+            throw new InvalidRequestException("Page size must be at most 50");
+        }
+        return PageResponse.from(topicRepository.findAll(pageable).map(TopicSummary::from));
+    }
+
+    // GET /api/v1/topics?page=0&size=12&sort=displayOrder,asc&sort=title,desc
+  commonMistakes:
+    - Using 1-based page numbers in PageRequest, which fails or shifts results because Spring Data pages start at 0
+    - Passing untrusted sort fields straight to Pageable without a whitelist
+    - Using List return type for paginated queries, losing totals and causing Hibernate to load everything in memory
+    - Sorting only by a non-unique column such as displayOrder, so rows shuffle between pages
+  diagrams:
+    - title: Page versus Slice query execution
+      description: What happens when a repository returns Page compared to Slice.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["GET /topics?page=1&size=12&sort=title,asc"] --> B["PageableHandlerMethodArgumentResolver builds Pageable"]
+          B --> C["Repository method with Pageable"]
+          C --> D["SELECT ... ORDER BY title ASC LIMIT 12 OFFSET 12"]
+          D --> E{"Return type"}
+          E -->|Slice| F["Fetch size + 1 rows to compute hasNext - no count query"]
+          E -->|Page| G["Run SELECT COUNT(*) with same predicates"]
+          F --> H["Slice content + hasNext"]
+          G --> I["Page content + totalElements + totalPages"]
+          I --> J["Map to PageResponse DTO"]
+
+- title: Derived Queries and JPQL
+  slug: derived-queries-and-jpql
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 4
+  shortExplanation: >-
+    Method-name derived queries cover simple lookups, but JPQL expresses joins, fetch graphs, bulk updates and
+    projections that names cannot. JPQL operates on entity names and fields - not table and column names - and Hibernate
+    translates it into SQL for the configured dialect. Use @Modifying with flushAutomatically and clearAutomatically
+    for bulk statements because they bypass the persistence context.
+  keyConcepts:
+    - Supported keywords include And, Or, IsNull, LessThan, GreaterThan, Between, Like, In, Containing, IgnoreCase, OrderBy and Top/First
+    - Property paths traverse relationships automatically, so findByCategorySlug adds a join on category
+    - "@Query JPQL uses entity and field names; nativeQuery = true uses table and column names and returns tuples unless mapped"
+    - "join fetch in JPQL initializes associations in one query; pair it with DISTINCT when fetching collections"
+    - Bulk @Modifying queries bypass the first-level cache, so use clearAutomatically and flushAutomatically to avoid stale entities
+    - "@Query methods support Pageable, Sort and named parameters via @Param; new DTO(...) expressions build projections in JPQL"
+  importantAnnotations:
+    - "@Query"
+    - "@Param"
+    - "@Modifying"
+    - "@EntityGraph"
+  codeExample: |-
+    public interface TopicRepository extends JpaRepository<Topic, Long> {
+
+        // Derived queries
+        List<Topic> findByCategorySlugAndDifficulty(String categorySlug, Difficulty difficulty);
+
+        List<Topic> findTop5ByOrderByCreatedAtDesc();
+
+        boolean existsBySlug(String slug);
+
+        // JPQL with fetch join and DTO constructor expression
+        @Query("""
+                select t from Topic t
+                join fetch t.category
+                left join fetch t.diagrams
+                where t.slug = :slug
+                """)
+        Optional<Topic> findBySlugWithDetails(@Param("slug") String slug);
+
+        @Query("""
+                select new com.springmaster.dto.topic.TopicSummary(t.id, t.title, t.slug, c.slug)
+                from Topic t join t.category c
+                where c.slug = :categorySlug
+                order by t.displayOrder
+                """)
+        List<TopicSummary> summarizeByCategory(@Param("categorySlug") String categorySlug);
+
+        @Modifying(flushAutomatically = true, clearAutomatically = true)
+        @Query("delete from TopicDiagram d where d.topic.id = :topicId")
+        int deleteDiagramsOfTopic(@Param("topicId") Long topicId);
+    }
+  commonMistakes:
+    - Writing SQL table names inside a JPQL query; JPQL needs entity names and entity property names
+    - Forgetting DISTINCT when a fetch join over a collection duplicates the root entity
+    - Using a native query and expecting automatic entity mapping for partial columns
+    - Running a @Modifying query and continuing to use previously loaded entities that are now stale in the persistence context
+  diagrams:
+    - title: From method name or @Query to SQL
+      description: Query resolution, parameter binding, execution and result mapping.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["TopicRepository.findByCategorySlugAndDifficulty(...)"] --> B{"Query lookup"}
+          B -->|derived| C["QueryDerivation: parse method name into JPQL with joins"]
+          B -->|@Query JPQL| D["Parse JPQL against entity model"]
+          B -->|nativeQuery| E["Use raw SQL directly"]
+          C --> F["Hibernate builds SQL for MySQL dialect"]
+          D --> F
+          E --> F
+          F --> G["Bind @Param values"]
+          G --> H["Execute query"]
+          H --> I["Map result to entities, Optional, Page, DTO or projection"]
+    - title: Bulk update and the persistence context
+      description: Why clearAutomatically matters after a @Modifying statement.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as TopicService
+          participant R as TopicRepository
+          participant PC as Persistence Context
+          participant DB as MySQL
+          S->>R: findById(1)
+          R->>DB: SELECT * FROM topics WHERE id = 1
+          DB-->>PC: managed Topic (estimatedMinutes = 10)
+          S->>R: updateEstimatedMinutesBySlug(slug, 20)
+          R->>DB: UPDATE topics SET estimated_minutes = 20
+          Note over PC: managed Topic still has 10
+          R->>PC: clearAutomatically -> entities detached
+          S->>R: findById(1)
+          R->>DB: SELECT * FROM topics WHERE id = 1
+          DB-->>S: fresh Topic (estimatedMinutes = 20)
+
+- title: Dynamic Queries with Specifications and Criteria API
+  slug: specifications-and-criteria
+  difficulty: HARD
+  estimatedMinutes: 13
+  displayOrder: 5
+  shortExplanation: >-
+    Specifications express predicates as composable objects on top of the JPA Criteria API. They shine when filters
+    are optional combinations of category, difficulty and free-text search. Each Specification builds a Predicate from
+    a CriteriaQuery, Root and CriteriaBuilder; Spring Data combines them with and, or and not and executes them through
+    JpaSpecificationExecutor.
+  keyConcepts:
+    - A Specification is a functional interface whose toPredicate builds a Criteria API Predicate from query, root and builder
+    - Combine specifications with Specification.where(a).and(b) or a.and(b); null or absent filters return conjunction() to be ignored
+    - Parameters arrive through CriteriaBuilder, never string concatenation, so queries stay injection-safe
+    - Reusing the same join twice duplicates it unless you check root.getJoins() or use a join helper
+    - Fetch joins in Specifications conflict with count queries - use @EntityGraph on the repository method or batch fetching instead
+    - For fixed simple filters, derived queries or JPQL are easier to read; reach for Specifications when the filter set is dynamic
+  importantAnnotations:
+    - "@EntityGraph"
+    - "@Query"
+    - "@Repository"
+  codeExample: |-
+    public final class TopicSpecifications {
+
+        public static Specification<Topic> filtered(String categorySlug, Difficulty difficulty, String search) {
+            return (root, query, cb) -> {
+                List<Predicate> predicates = new ArrayList<>();
+                if (categorySlug != null) {
+                    Join<Topic, Category> category = root.join("category");
+                    predicates.add(cb.equal(category.get("slug"), categorySlug));
+                }
+                if (difficulty != null) {
+                    predicates.add(cb.equal(root.get("difficulty"), difficulty));
+                }
+                if (search != null && !search.isBlank()) {
+                    String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                    predicates.add(cb.or(
+                            cb.like(cb.lower(root.get("title")), pattern),
+                            cb.like(cb.lower(root.get("shortExplanation")), pattern)));
+                }
+                return cb.and(predicates.toArray(Predicate[]::new));
+            };
+        }
+    }
+
+    public interface TopicRepository extends JpaRepository<Topic, Long>, JpaSpecificationExecutor<Topic> {
+
+        @EntityGraph(attributePaths = "category")
+        Page<Topic> findAll(Specification<Topic> spec, Pageable pageable);
+    }
+
+    // Usage
+    Page<Topic> page = topicRepository.findAll(
+            TopicSpecifications.filtered("spring-security", Difficulty.MEDIUM, "filter"),
+            PageRequest.of(0, 12, Sort.by("displayOrder")));
+  commonMistakes:
+    - Concatenating user input into JPQL or Criteria SQL strings, creating injection risks
+    - Adding fetch joins inside a Specification and then calling findAll(spec, pageable), which breaks the count query
+    - Joining the same association multiple times in one specification without checking existing joins
+    - Building Specifications for a static query where a derived method or one JPQL statement would be clearer
+  diagrams:
+    - title: Specification composition and execution
+      description: How optional filters become one Criteria query with a separate count query.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Filters: category=spring-security, difficulty=MEDIUM, search=filter"] --> B["TopicSpecifications.filtered(...)"]
+          B --> C["Specification.toPredicate(root, query, cb)"]
+          C --> D["cb.equal(join(category).get(slug), ?)"]
+          C --> E["cb.equal(root.get(difficulty), ?)"]
+          C --> F["cb.or(cb.like(lower(title), ?), cb.like(lower(shortExplanation), ?))"]
+          D --> G["cb.and(predicates)"]
+          E --> G
+          F --> G
+          G --> H["JpaSpecificationExecutor.findAll(spec, Pageable)"]
+          H --> I["Content query with @EntityGraph(category) + ORDER BY + LIMIT"]
+          H --> J["Count query with same predicates but without fetch graph"]
+          I --> K["Page of entities"]
+          J --> K
+
+- title: Projections and DTO Mapping
+  slug: projections-and-dto-mapping
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 6
+  shortExplanation: >-
+    Returning entities straight from repositories loads every column and drags managed objects into the web layer.
+    Spring Data supports interface and class-based DTO projections that select only needed columns. Mapping to records
+    in the service layer keeps boundaries explicit and lets Hibernate skip unneeded work when the projection is
+    closed (only getters for selected columns).
+  keyConcepts:
+    - Interface projections are proxies over selected columns; closed projections reference only projected getters and stay efficient
+    - Class-based DTO projections (records) work with constructor expressions in JPQL or derived queries returning the DTO type
+    - Dynamic projections accept a Class<T> parameter to choose the return shape per call
+    - Map entities to DTOs inside the transaction boundary when the DTO touches lazy associations
+    - Aggregations like count group by return interface or DTO projections without loading entities
+    - Keep API DTOs separate from persistence entities so schema changes do not break the API contract
+  importantAnnotations:
+    - "@Query"
+    - "@Value"
+    - "@EntityGraph"
+  codeExample: |-
+    // Closed interface projection - selects only id, title, slug, difficulty
+    public interface TopicCard {
+        Long getId();
+        String getTitle();
+        String getSlug();
+        Difficulty getDifficulty();
+    }
+
+    // Class-based DTO projection
+    public record TopicSummary(Long id, String title, String slug, Difficulty difficulty) { }
+
+    public interface TopicRepository extends JpaRepository<Topic, Long> {
+
+        List<TopicCard> findByCategorySlugOrderByDisplayOrderAsc(String categorySlug);
+
+        @Query("""
+                select new com.springmaster.dto.topic.TopicSummary(t.id, t.title, t.slug, t.difficulty)
+                from Topic t
+                where t.category.slug = :categorySlug
+                order by t.displayOrder
+                """)
+        List<TopicSummary> findSummaries(@Param("categorySlug") String categorySlug);
+
+        @Query("select t.category.slug as slug, count(t) as total from Topic t group by t.category.slug")
+        List<CategoryCount> countPerCategory();
+
+        interface CategoryCount {
+            String getSlug();
+            long getTotal();
+        }
+    }
+  commonMistakes:
+    - Using an open interface projection with @Value SpEL that references associations, causing N+1 selects per row
+    - Mapping lazy associations to DTOs outside the transaction, triggering LazyInitializationException
+    - Naming DTO constructor expressions incorrectly in JPQL - the fully qualified class name and matching constructor are required
+    - Returning entities from controllers and calling that a projection; that still loads all columns and exposes persistence details
+  diagrams:
+    - title: Entity loading versus closed projection
+      description: SQL columns and object graphs produced by each approach.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["TopicRepository query"] --> B{"Return type"}
+          B -->|Topic entity| C["SELECT all columns FROM topics"]
+          C --> D["Managed entity graph in persistence context"]
+          D --> E["Risk: lazy loading and over-fetching in web layer"]
+          B -->|Closed interface TopicCard| F["SELECT id, title, slug, difficulty FROM topics"]
+          F --> G["Lightweight proxy, no persistence context entry"]
+          B -->|Record DTO via constructor expression| H["SELECT chosen columns, build record in JPQL"]
+          H --> I["Immutable DTO, ideal for API responses"]
+          G --> J["Map to API response"]
+          I --> J

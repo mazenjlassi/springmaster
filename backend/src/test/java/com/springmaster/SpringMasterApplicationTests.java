@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.seed.enabled=false")
 @Import(MySqlTestSupport.class)
 class SpringMasterApplicationTests {
 

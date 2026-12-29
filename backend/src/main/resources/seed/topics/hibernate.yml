@@ -1,0 +1,514 @@
+- title: Persistence Context and Entity States
+  slug: persistence-context-and-entity-states
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 1
+  shortExplanation: >-
+    The persistence context is Hibernate's first-level cache and identity map for one EntityManager session.
+    Every entity loaded or persisted inside it is managed - changes are flushed automatically at transaction commit.
+    Entities move between transient, managed, detached and removed states, and understanding those transitions
+    explains most surprising JPA behavior.
+  keyConcepts:
+    - The persistence context guarantees one managed instance per (entity type, id) inside a transaction - identity is consistent
+    - Transient - new object not associated with a context; managed - tracked and dirty-checked; detached - previously managed but context closed or cleared; removed - scheduled for DELETE
+    - persist() schedules INSERT and returns void; merge() copies state into a managed instance and returns that instance; save() in Spring Data chooses based on id
+    - LazyInitializationException happens when a detached entity's uninitialized proxy is accessed, usually after the transaction ends with open-in-view disabled
+    - "@Version optimistic locking adds a version column and throws OptimisticLockException (ObjectOptimisticLockingFailureException in Spring) when concurrent updates collide"
+    - Keep transactions at the service layer and map to DTOs inside them; set spring.jpa.open-in-view=false so leaks are caught early
+  importantAnnotations:
+    - "@Entity"
+    - "@Id"
+    - "@GeneratedValue"
+    - "@Version"
+    - "@Transactional"
+    - "@PersistenceContext"
+  codeExample: |-
+    @Entity
+    class Topic {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        private String title;
+
+        @Version
+        private long version; // optimistic locking, managed by Hibernate
+
+        protected Topic() { } // required by JPA
+    }
+
+    @Service
+    class TopicService {
+        private final TopicRepository repository;
+        private final EntityManager entityManager;
+
+        TopicService(TopicRepository repository, EntityManager entityManager) {
+            this.repository = repository;
+            this.entityManager = entityManager;
+        }
+
+        @Transactional
+        TopicDetailResponse rename(Long id, String newTitle) {
+            Topic topic = repository.findById(id).orElseThrow(); // managed
+            topic.setTitle(newTitle);                           // dirty - UPDATE on flush, no save() needed
+            return TopicDetailResponse.from(topic);              // map inside the transaction
+        }
+
+        @Transactional(readOnly = true)
+        TopicDetailResponse detachAndFail(Long id) {
+            Topic topic = repository.findById(id).orElseThrow();
+            entityManager.detach(topic);                         // now detached
+            return TopicDetailResponse.from(topic);              // touching lazy fields here would throw LazyInitializationException
+        }
+    }
+  commonMistakes:
+    - Leaving spring.jpa.open-in-view at its default true and serializing lazy associations in controllers
+    - Calling merge() and ignoring its return value, then continuing to modify the detached copy
+    - Expecting findBy to return a new instance every time inside one transaction - the identity map returns the same object
+    - Calling save() before every modification of a managed entity; dirty checking already persists changes at flush
+  diagrams:
+    - title: Entity state transitions in JPA
+      description: How entities move between transient, managed, detached and removed states.
+      diagramType: state
+      displayOrder: 1
+      mermaidCode: |-
+        stateDiagram-v2
+          [*] --> Transient : new Topic()
+          Transient --> Managed : persist() or save()
+          Managed --> Detached : detach(), clear(), close transaction
+          Detached --> Managed : merge()
+          Managed --> Removed : remove()
+          Removed --> Managed : persist() before flush
+          Removed --> [*] : flush and commit deletes row
+          Detached --> [*] : garbage collected
+    - title: First-level cache within a transaction
+      description: Repeated lookups of the same id inside one persistence context hit the first-level cache instead of the database.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as Service
+          participant EM as EntityManager
+          participant L1 as Persistence Context
+          participant DB as MySQL
+          S->>EM: find(Topic, 1)
+          EM->>L1: managed instance for id 1?
+          L1-->>EM: miss
+          EM->>DB: SELECT * FROM topics WHERE id = 1
+          DB-->>EM: row
+          EM->>L1: store managed Topic
+          EM-->>S: Topic reference A
+          S->>EM: find(Topic, 1) again
+          EM->>L1: managed instance for id 1?
+          L1-->>EM: hit
+          EM-->>S: same Topic reference A (no SQL)
+
+- title: Flushing, Dirty Checking and Write-Behind
+  slug: flushing-and-dirty-checking
+  difficulty: MEDIUM
+  estimatedMinutes: 9
+  displayOrder: 2
+  shortExplanation: >-
+    Hibernate does not execute every setter immediately. It tracks snapshots of managed entities, detects changes
+    during flush, and writes the SQL at the end of a transaction (write-behind). Flush happens before queries that
+    touch affected tables, on explicit flush(), and on commit - unless FlushModeType.COMMIT delays it.
+  keyConcepts:
+    - Dirty checking compares current field values with the loaded snapshot and generates UPDATE statements containing all columns by default
+    - Flush modes - AUTO flushes before queries that overlap dirty tables and at commit; COMMIT flushes only at commit
+    - "@DynamicUpdate generates UPDATE statements only for changed columns, useful for wide tables with hot columns"
+    - Changing the owning side of an association is what updates the foreign key; adding to an inverse collection alone does nothing
+    - Entity listeners and @PreUpdate run during flush, and Hibernate may reorder inserts, updates and deletes at flush time
+    - Queries can trigger auto-flush, which explains unexpected UPDATE statements before SELECTs in the SQL log
+  importantAnnotations:
+    - "@DynamicUpdate"
+    - "@DynamicInsert"
+    - "@Column"
+    - "@Version"
+    - "@PreUpdate"
+  codeExample: |-
+    @Entity
+    @DynamicUpdate
+    class Topic {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        private String title;
+        private String shortExplanation;
+
+        @Column(name = "estimated_minutes")
+        private int estimatedMinutes;
+    }
+
+    @Service
+    class TopicService {
+        private final TopicRepository repository;
+        private final EntityManager entityManager;
+
+        @Transactional
+        void updateInOneTransaction(Long id) {
+            Topic topic = repository.findById(id).orElseThrow(); // managed
+            topic.setEstimatedMinutes(15);                        // snapshot differs now
+            topic.setEstimatedMinutes(20);                        // only final value is flushed
+            entityManager.flush();                                // UPDATE runs here, before commit
+
+            repository.findBySlug("spring-ioc-container");        // triggers auto-flush first if needed
+        }
+    }
+  commonMistakes:
+    - Calling save() repeatedly for every setter and causing extra merge work instead of relying on managed entities
+    - Expecting SQL to run in setter order - write-behind batches all changes at flush time
+    - Using JPQL bulk updates and forgetting they bypass dirty checking, leaving managed entities stale
+    - Ignoring flush ordering when unique constraints exist; persist order may differ from object creation order
+  diagrams:
+    - title: Write-behind flush inside a transaction
+      description: Setters update the in-memory entity; SQL is emitted together at flush or commit.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as Service
+          participant E as Managed Topic
+          participant PC as Persistence Context
+          participant DB as MySQL
+          S->>E: setTitle("New title")
+          Note over PC: snapshot (old title) differs from entity
+          S->>E: setEstimatedMinutes(20)
+          Note over PC: no SQL yet
+          S->>PC: flush()
+          PC->>PC: dirty checking against snapshots
+          PC->>DB: UPDATE topics SET title=?, estimated_minutes=?, version=? WHERE id=? AND version=?
+          DB-->>PC: 1 row updated
+          S->>PC: commit
+          PC-->>S: transaction complete
+
+- title: Lazy vs Eager Fetching
+  slug: lazy-vs-eager-fetching
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 3
+  shortExplanation: >-
+    Fetch strategy decides when Hibernate initializes an association. LAZY returns a proxy or persistent collection
+    that is loaded on first access; EAGER loads it immediately. Association fetch types set the default for every
+    query, so prefer LAZY everywhere and fetch what each use case needs with join fetch or @EntityGraph.
+  keyConcepts:
+    - "@OneToMany and @ManyToMany default to LAZY; @ManyToOne and @OneToOne default to EAGER - always set @ManyToOne(fetch = LAZY)"
+    - LAZY uses a Hibernate proxy for single associations and a PersistentBag or PersistentSet for collections
+    - EAGER on @ManyToOne causes hidden joins on every load, including queries that never use the association
+    - Override fetch per query with JOIN FETCH JPQL or @EntityGraph(attributePaths = ...) instead of changing the mapping
+    - Hibernate.initialize(entity.getCollection()) forces initialization; getReferenceById returns a lazy proxy without a SELECT
+    - Accessing lazy state after the session closes throws LazyInitializationException
+  importantAnnotations:
+    - "@ManyToOne"
+    - "@OneToMany"
+    - "@EntityGraph"
+    - "@BatchSize"
+    - "@Lazy"
+    - "@Fetch"
+  codeExample: |-
+    @Entity
+    class Topic {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        @ManyToOne(fetch = FetchType.LAZY, optional = false)
+        private Category category; // proxy until getCategory().getName() is called
+
+        @OneToMany(mappedBy = "topic", fetch = FetchType.LAZY)
+        @BatchSize(size = 20)
+        private List<TopicDiagram> diagrams = new ArrayList<>();
+    }
+
+    public interface TopicRepository extends JpaRepository<Topic, Long> {
+
+        // Only the queries that need it load category and diagrams eagerly
+        @EntityGraph(attributePaths = {"category", "diagrams"})
+        Optional<Topic> findBySlug(String slug);
+
+        // Plain access for lists that only need category
+        @EntityGraph(attributePaths = "category")
+        Page<Topic> findByDifficulty(Difficulty difficulty, Pageable pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> diagramTitles(Long topicId) {
+        Topic topic = topicRepository.getReferenceById(topicId); // no SELECT yet
+        return topic.getDiagrams().stream().map(TopicDiagram::getTitle).toList(); // initialized here
+    }
+  commonMistakes:
+    - Using FetchType.EAGER to fix LazyInitializationException instead of fetching explicitly per query
+    - Assuming getReferenceById returns null when the row is missing - it throws EntityNotFoundException on access instead
+    - Fetching two collections with JOIN FETCH in one query, causing MultipleBagFetchException or Cartesian product rows
+    - Relying on toString() or equals() that touches lazy fields, triggering unexpected loads or exceptions
+  diagrams:
+    - title: LAZY proxy initialization
+      description: How accessing a lazy association triggers a secondary SELECT while the session is open.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as TopicService
+          participant T as Topic (managed)
+          participant P as Category proxy
+          participant DB as MySQL
+          S->>T: findById(1)
+          T->>DB: SELECT * FROM topics WHERE id = 1
+          DB-->>T: row, category_id = 5
+          Note over T: category is a proxy, no join yet
+          S->>T: getCategory().getName()
+          T->>P: initialize proxy
+          P->>DB: SELECT * FROM categories WHERE id = 5
+          DB-->>P: Spring Security
+          P-->>S: "Spring Security"
+    - title: Fetch strategy decision guide
+      description: Pick the loading strategy based on the use case rather than globally changing mappings.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart TD
+          A["Need an association in this use case?"] -->|no| B["Keep LAZY - never touch it"]
+          A -->|yes| C{"Association type"}
+          C -->|single-valued ManyToOne / OneToOne| D["@EntityGraph or join fetch"]
+          C -->|one collection| E["@EntityGraph or join fetch with DISTINCT / @BatchSize"]
+          C -->|multiple collections| F["Batch fetching or separate queries - avoid two List JOIN FETCH"]
+          D --> G["Single query, no extra SELECTs"]
+          E --> G
+          F --> H["Few batched IN queries instead of N+1"]
+
+- title: The N+1 Select Problem
+  slug: n-plus-one-select-problem
+  difficulty: HARD
+  estimatedMinutes: 13
+  displayOrder: 4
+  shortExplanation: >-
+    N+1 happens when one query loads N parent rows and then each parent triggers an extra query for its lazy
+    association - N+1 SQL round trips for one screen. Join fetch or @EntityGraph fixes single associations and one
+    collection; batch fetching or DTO projections solve the rest. Detect it by watching SQL counts in tests and logs.
+  keyConcepts:
+    - Typical trigger - findAll() on topics then getCategory().getName() for each row with @ManyToOne LAZY
+    - A single JOIN FETCH or @EntityGraph(attributePaths = "category") loads parents and association in one query
+    - Fetching one collection with JOIN FETCH works; two collections need @BatchSize, @Fetch(SUBSELECT) or separate queries
+    - hibernate.default_batch_fetch_size groups lazy loads of collections into IN clauses
+    - Always check SQL statement counts in integration tests - Hibernate Statistics or a datasource proxy makes regression visible
+    - Projections that select only needed columns avoid initializing associations at all
+  importantAnnotations:
+    - "@EntityGraph"
+    - "@BatchSize"
+    - "@Fetch"
+    - "@Query"
+    - "@Transactional"
+  codeExample: |-
+    // BAD - 1 query for topics + N queries for categories
+    @Transactional(readOnly = true)
+    List<TopicCard> loadBad() {
+        return topicRepository.findAll().stream()
+                .map(topic -> new TopicCard(topic.getTitle(), topic.getCategory().getName()))
+                .toList();
+    }
+
+    // GOOD - one query with a join fetch / entity graph
+    public interface TopicRepository extends JpaRepository<Topic, Long> {
+        @EntityGraph(attributePaths = "category")
+        List<Topic> findByDifficulty(Difficulty difficulty);
+    }
+
+    // GOOD - batch fetching collections in chunks of 20 (IN (...) queries instead of one per parent)
+    @Entity
+    class Topic {
+        @OneToMany(mappedBy = "topic")
+        @BatchSize(size = 20)
+        private List<TopicDiagram> diagrams = new ArrayList<>();
+    }
+
+    // GOOD - DTO projection selects only the columns the screen needs
+    @Query("""
+            select new com.springmaster.dto.topic.TopicCard(t.title, c.name)
+            from Topic t join t.category c
+            where t.difficulty = :difficulty
+            """)
+    List<TopicCard> findCards(@Param("difficulty") Difficulty difficulty);
+  commonMistakes:
+    - Fixing N+1 by switching every association to EAGER, which multiplies joins for queries that never need them
+    - Using two List JOIN FETCH clauses in one query and hitting MultipleBagFetchException
+    - Counting only the first page of results - N+1 costs grow with page size, so test with realistic data
+    - Fetching with JPQL join fetch and passing a Pageable with a count query that cannot remove the fetch
+  diagrams:
+    - title: N+1 selects versus one join fetch
+      description: Query counts for loading 50 topics with their category name.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as Service
+          participant DB as MySQL
+          Note over S,DB: BAD - lazy ManyToOne in a loop
+          S->>DB: SELECT * FROM topics LIMIT 50
+          DB-->>S: 50 topics
+          loop each of 50 topics
+            S->>DB: SELECT * FROM categories WHERE id = ?
+            DB-->>S: category
+          end
+          Note over S,DB: 51 queries total
+          Note over S,DB: GOOD - @EntityGraph or join fetch
+          S->>DB: SELECT t.*, c.* FROM topics t JOIN categories c ON t.category_id = c.id LIMIT 50
+          DB-->>S: 50 topics with categories populated
+          Note over S,DB: 1 query total
+
+- title: Hibernate Caching - First and Second Level
+  slug: hibernate-caching
+  difficulty: HARD
+  estimatedMinutes: 11
+  displayOrder: 5
+  shortExplanation: >-
+    The persistence context is the mandatory first-level cache scoped to one session. The second-level cache is
+    optional, shared across sessions per SessionFactory, and stores entity state by id. Query results need the query
+    cache separately. Enable caching only for read-mostly reference data and design invalidation before turning it on.
+  keyConcepts:
+    - First-level cache is always on, per transaction or session, and cleared by clear() or transaction end
+    - Second-level cache is disabled by default - enable with spring.jpa.properties.hibernate.cache.use_second_level_cache=true and a region factory such as JCache or Caffeine
+    - "@Cacheable marks an entity as cacheable; @Cache with usage READ_ONLY, NONSTRICT_READ_WRITE, READ_WRITE or TRANSACTIONAL sets concurrency strategy on the region"
+    - Collections are cached separately, so regions exist per collection as well as per entity
+    - Query cache caches the ids returned by a query and is almost always combined with the second-level cache
+    - Updates through JPQL bulk statements or native SQL bypass the second-level cache unless Hibernate knows the affected entities
+  importantAnnotations:
+    - "@Cacheable"
+    - "@Cache"
+    - "@Transactional"
+  codeExample: |-
+    @Entity
+    @Cacheable
+    @org.hibernate.annotations.Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
+    class Category {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        private String name;
+        private String slug;
+    }
+
+    # application.yml
+    # spring:
+    #   jpa:
+    #     properties:
+    #       hibernate.cache.use_second_level_cache: true
+    #       hibernate.cache.region.factory_class: jcache
+    #       hibernate.cache.use_query_cache: true
+    #       jakarta.persistence.sharedCache.mode: ENABLE_SELECTIVE
+
+    @Transactional(readOnly = true)
+    Category loadOnce(Long id) {
+        Category first = categoryRepository.findById(id).orElseThrow(); // SELECT + put in L2 cache
+        return categoryRepository.findById(id).orElseThrow();           // served from persistence context / L2 cache
+    }
+  commonMistakes:
+    - Enabling a global second-level cache for frequently changing tables and fighting stale data with evictions
+    - Expecting the query cache to cache entity data - it stores query result ids, which still need L2 cache hits
+    - Assuming bulk JPQL updates refresh cached entities; they do not invalidate L2 regions reliably
+    - Treating the first-level cache as cross-request - it lives and dies with the EntityManager, not the app
+  diagrams:
+    - title: Cache layers and lookup order
+      description: Where Hibernate looks for an entity by id before hitting the database.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["entityManager.find(Topic.class, id)"] --> B{"In persistence context (L1)?"}
+          B -->|yes| C["Return managed instance - no SQL"]
+          B -->|no| D{"Second-level cache enabled and entity @Cacheable?"}
+          D -->|hit| E["Hydrate entity from cache region"]
+          D -->|miss| F["SELECT from database"]
+          F --> G["Store in L2 cache if cacheable"]
+          E --> H["Put into persistence context (L1)"]
+          G --> H
+          H --> I["Return entity"]
+          J["Transaction ends"] --> K["L1 cleared - L2 persists across sessions"]
+
+- title: Hibernate Entity Lifecycle, Callbacks and Converters
+  slug: hibernate-entity-lifecycle-and-callbacks
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 6
+  shortExplanation: >-
+    Hibernate exposes lifecycle callbacks executed at persist, update, remove and load time. They are useful for
+    auditing timestamps and derived fields, but they run inside flush where other statements may be pending, so keep
+    them simple. AttributeConverter maps custom Java types to columns, and @MappedSuperclass shares id and audit fields.
+  keyConcepts:
+    - "Callback order - @PrePersist, @PostPersist, @PreUpdate, @PostUpdate, @PreRemove, @PostRemove, @PostLoad; JPA callbacks happen during flush or load"
+    - Spring Data auditing alternatives - @CreatedDate, @LastModifiedDate with @EnableJpaAuditing and @EntityListeners(AuditingEntityListener.class)
+    - "@MappedSuperclass lets several entities inherit id, createdAt and updatedAt columns without a table for the superclass"
+    - "@Embeddable value objects map several fields into one entity table with @Embedded and @AttributeOverride"
+    - AttributeConverter<X, Y> with @Convert converts custom value types to a database column type
+    - JPA callbacks have no access to Spring beans by default; inject dependencies through an EntityListenerFactory or handle it in the service
+  importantAnnotations:
+    - "@PrePersist"
+    - "@PreUpdate"
+    - "@PostLoad"
+    - "@MappedSuperclass"
+    - "@Embeddable"
+    - "@Embedded"
+    - "@Convert"
+    - "@EntityListeners"
+  codeExample: |-
+    @MappedSuperclass
+    @EntityListeners(AuditingEntityListener.class)
+    abstract class Auditable {
+        @CreatedDate
+        @Column(nullable = false, updatable = false)
+        private Instant createdAt;
+
+        @LastModifiedDate
+        @Column(nullable = false)
+        private Instant updatedAt;
+    }
+
+    @Entity
+    class Topic extends Auditable {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        private String title;
+
+        @PrePersist
+        void normalize() {
+            if (title != null) {
+                title = title.trim();
+            }
+        }
+    }
+
+    @Converter(autoApply = true)
+    class DifficultyConverter implements AttributeConverter<Difficulty, String> {
+        @Override
+        public String convertToDatabaseColumn(Difficulty value) {
+            return value == null ? null : value.name().toLowerCase(Locale.ROOT);
+        }
+
+        @Override
+        public Difficulty convertToEntityAttribute(String value) {
+            return value == null ? null : Difficulty.valueOf(value.toUpperCase(Locale.ROOT));
+        }
+    }
+  commonMistakes:
+    - Calling repository methods or Spring beans from an @PreUpdate callback, which is fragile and runs inside flush
+    - Forgetting @EnableJpaAuditing, so @CreatedDate and @LastModifiedDate stay null
+    - Mapping an @Enumerated(EnumType.ORDINAL) column and later reordering enum constants, corrupting existing rows
+    - Expecting @PostLoad to run for projections or bulk updates - it only fires when entities are hydrated
+  diagrams:
+    - title: Lifecycle callbacks across persist and update
+      description: When each JPA callback fires relative to SQL statements during flush.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["entityManager.persist(topic)"] --> B["@PrePersist"]
+          B --> C["INSERT emitted at flush"]
+          C --> D["@PostPersist"]
+          D --> E["Entity managed"]
+          E --> F["Setter changes fields"]
+          F --> G["flush / commit"]
+          G --> H["@PreUpdate"]
+          H --> I["UPDATE emitted"]
+          I --> J["@PostUpdate"]
+          J --> K["Entity managed"]
+          K --> L["entityManager.remove(topic)"]
+          L --> M["@PreRemove"]
+          M --> N["DELETE emitted at flush"]
+          N --> O["@PostRemove"]

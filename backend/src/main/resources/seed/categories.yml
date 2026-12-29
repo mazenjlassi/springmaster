@@ -1,0 +1,55 @@
+- name: Spring Boot Fundamentals
+  slug: spring-boot-fundamentals
+  description: IoC container, dependency injection, bean lifecycle, auto-configuration and externalized configuration - the core of every Spring application.
+  icon: rocket
+  color: "#16a34a"
+  displayOrder: 1
+
+- name: Spring MVC and REST
+  slug: spring-mvc-rest
+  description: How DispatcherServlet turns HTTP requests into controller calls, and how to design clean, validated, well-documented REST APIs.
+  icon: globe
+  color: "#0284c7"
+  displayOrder: 2
+
+- name: Spring Data JPA
+  slug: spring-data-jpa
+  description: Repository abstractions, entity relationships, pagination, Specifications and transaction boundaries on top of Jakarta Persistence.
+  icon: database
+  color: "#7c3aed"
+  displayOrder: 3
+
+- name: Hibernate
+  slug: hibernate
+  description: The JPA provider internals - persistence context, entity states, lazy loading, flushing, caching and the N+1 trap.
+  icon: layers
+  color: "#ea580c"
+  displayOrder: 4
+
+- name: Spring Security
+  slug: spring-security
+  description: Filter chain, authentication architecture, SecurityContext, authorization rules, CORS and CSRF.
+  icon: shield
+  color: "#4f46e5"
+  displayOrder: 5
+
+- name: JWT Authentication
+  slug: jwt-authentication
+  description: Stateless token authentication - JWT structure, validation, filter integration, refresh tokens and revocation trade-offs.
+  icon: key
+  color: "#db2777"
+  displayOrder: 6
+
+- name: Testing
+  slug: testing
+  description: JUnit 5, Mockito, Spring test slices, MockMvc and Testcontainers - testing each layer without slowing the suite.
+  icon: beaker
+  color: "#0d9488"
+  displayOrder: 7
+
+- name: Advanced Spring Concepts
+  slug: advanced-spring-concepts
+  description: AOP proxies, transaction propagation, events, caching and async execution - the mechanics behind Spring's magic.
+  icon: cpu
+  color: "#ca8a04"
+  displayOrder: 8

@@ -1,0 +1,742 @@
+- title: Spring Security Filter Chain
+  slug: spring-security-filter-chain
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 1
+  shortExplanation: >-
+    Servlet security in Spring is a filter chain registered as DelegatingFilterProxy in the servlet container.
+    It delegates to FilterChainProxy, which selects a matching SecurityFilterChain bean and applies its ordered
+    filters - authentication, exception handling and authorization - before the request reaches DispatcherServlet.
+  keyConcepts:
+    - DelegatingFilterProxy bridges the servlet container to the Spring bean named springSecurityFilterChain
+    - FilterChainProxy holds a list of SecurityFilterChain beans and uses the first chain whose matcher matches the request
+    - Order matters inside a chain - SecurityContextHolderFilter loads the context, authentication filters populate it, ExceptionTranslationFilter catches security errors, AuthorizationFilter checks access last
+    - With Spring Security 6 the DSL uses lambdas - http.authorizeHttpRequests(auth -> auth.requestMatchers(...).permitAll().anyRequest().authenticated())
+    - Multiple SecurityFilterChain beans with securityMatcher and @Order separate API and browser rules
+    - A custom JWT filter is added with addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+  importantAnnotations:
+    - "@EnableWebSecurity"
+    - "@Bean"
+    - "@Order"
+    - "@Value"
+    - "@Configuration"
+  codeExample: |-
+    @Configuration
+    @EnableWebSecurity
+    public class SecurityConfig {
+
+        private final JwtAuthenticationFilter jwtFilter;
+
+        public SecurityConfig(JwtAuthenticationFilter jwtFilter) {
+            this.jwtFilter = jwtFilter;
+        }
+
+        @Bean
+        @Order(1)
+        SecurityFilterChain apiChain(HttpSecurity http) throws Exception {
+            return http
+                    .securityMatcher("/api/**")
+                    .csrf(csrf -> csrf.disable())                       // stateless JSON API with Bearer tokens
+                    .cors(Customizer.withDefaults())
+                    .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                    .authorizeHttpRequests(auth -> auth
+                            .requestMatchers("/api/v1/auth/**").permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/topics/**").permitAll()
+                            .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                            .anyRequest().authenticated())
+                    .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                    .exceptionHandling(ex -> ex
+                            .authenticationEntryPoint((req, res, e) -> res.sendError(401))
+                            .accessDeniedHandler((req, res, e) -> res.sendError(403)))
+                    .build();
+        }
+
+        @Bean
+        @Order(2)
+        SecurityFilterChain docsChain(HttpSecurity http) throws Exception {
+            return http
+                    .securityMatcher("/swagger-ui/**", "/v3/api-docs/**", "/actuator/health")
+                    .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                    .build();
+        }
+    }
+  commonMistakes:
+    - Using the removed non-lambda DSL or WebSecurityConfigurerAdapter from older tutorials; both are gone in Spring Security 6
+    - Putting permitAll for a path after anyRequest().authenticated() - rules are evaluated top to bottom and the first match wins
+    - Forgetting that /error is dispatched internally and needs handling, otherwise 401 responses turn into 403 or empty bodies
+    - Expecting @RestControllerAdvice to handle exceptions thrown by filters; use AuthenticationEntryPoint and AccessDeniedHandler instead
+  diagrams:
+    - title: Servlet security filter chain
+      description: How a request flows through DelegatingFilterProxy, FilterChainProxy and the core security filters.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["HTTP request"] --> B["Servlet container filter chain"]
+          B --> C["DelegatingFilterProxy (springSecurityFilterChain)"]
+          C --> D["FilterChainProxy"]
+          D --> E{"Which SecurityFilterChain matches?"}
+          E -->|/api/**| F["API chain - stateless"]
+          E -->|swagger, health| G["Docs chain - permitAll"]
+          F --> H["SecurityContextHolderFilter - load empty context"]
+          H --> I["CorsFilter"]
+          I --> J["JwtAuthenticationFilter - parse Bearer token, set Authentication"]
+          J --> K["ExceptionTranslationFilter"]
+          K --> L["AuthorizationFilter - check requestMatchers rules"]
+          L -->|allowed| M["DispatcherServlet -> controller"]
+          L -->|denied, anonymous| N["AuthenticationEntryPoint - 401"]
+          L -->|denied, authenticated| O["AccessDeniedHandler - 403"]
+          J -->|throws AuthenticationException| N
+    - title: Multiple chains selected by matcher
+      description: FilterChainProxy picks the first matching SecurityFilterChain in order.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant C as Client
+          participant FP as FilterChainProxy
+          participant C1 as Chain @Order(1) /api/**
+          participant C2 as Chain @Order(2) docs
+          participant C3 as Default chain anyRequest
+          C->>FP: GET /api/v1/topics
+          FP->>C1: matches? yes
+          C1-->>C: run JWT and authorization filters
+          C->>FP: GET /swagger-ui.html
+          FP->>C1: matches? no
+          FP->>C2: matches? yes
+          C2-->>C: permitAll
+          C->>FP: GET /anything-else
+          FP->>C1: no
+          FP->>C2: no
+          FP->>C3: fallback chain
+
+- title: Authentication Architecture and Providers
+  slug: authentication-architecture
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 2
+  shortExplanation: >-
+    Authentication turns credentials into a populated Authentication containing principal, authorities and
+    authenticated=true. AuthenticationManager (usually ProviderManager) delegates to AuthenticationProvider beans.
+    DaoAuthenticationProvider loads a UserDetails through UserDetailsService and compares passwords with a PasswordEncoder.
+  keyConcepts:
+    - Authentication holds principal (UserDetails or username), credentials, authorities and authenticated flag
+    - ProviderManager iterates AuthenticationProviders and returns the first successful Authentication; parent manager is optional fallback
+    - DaoAuthenticationProvider uses UserDetailsService.loadUserByUsername and PasswordEncoder.matches, throwing BadCredentialsException on mismatch
+    - UsernamePasswordAuthenticationFilter reads username and password form parameters, calls AuthenticationManager and stores the result in SecurityContext
+    - Custom login endpoints call authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(username, password)) directly
+    - UserDetailsService must throw UsernameNotFoundException for unknown users; DaoAuthenticationProvider hides it as BadCredentialsException by default
+  importantAnnotations:
+    - "@Service"
+    - "@Bean"
+    - "@Configuration"
+    - "@Component"
+  codeExample: |-
+    @Service
+    public class SpringMasterUserDetailsService implements UserDetailsService {
+
+        private final UserRepository users;
+
+        public SpringMasterUserDetailsService(UserRepository users) {
+            this.users = users;
+        }
+
+        @Override
+        public UserDetails loadUserByUsername(String username) {
+            User user = users.findByUsername(username)
+                    .orElseThrow(() -> new UsernameNotFoundException("Unknown user: " + username));
+            return org.springframework.security.core.userdetails.User
+                    .withUsername(user.getUsername())
+                    .password(user.getPasswordHash())
+                    .roles(user.getRoles().stream().map(Role::getName).toArray(String[]::new))
+                    .disabled(!user.isEnabled())
+                    .build();
+        }
+    }
+
+    @Configuration
+    class AuthenticationConfig {
+
+        @Bean
+        PasswordEncoder passwordEncoder() {
+            return PasswordEncoderFactories.createDelegatingPasswordEncoder(); // {bcrypt} by default
+        }
+
+        @Bean
+        AuthenticationManager authenticationManager(AuthenticationConfiguration configuration) throws Exception {
+            return configuration.getAuthenticationManager(); // replaces deprecated configure(AuthenticationManagerBuilder)
+        }
+    }
+
+    @RestController
+    class AuthController {
+        private final AuthenticationManager authenticationManager;
+
+        AuthController(AuthenticationManager authenticationManager) {
+            this.authenticationManager = authenticationManager;
+        }
+
+        @PostMapping("/api/v1/auth/login")
+        TokenResponse login(@Valid @RequestBody LoginRequest request) {
+            Authentication auth = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.username(), request.password()));
+            return tokenService.issueTokens(auth); // invalid credentials throw BadCredentialsException
+        }
+    }
+  commonMistakes:
+    - Implementing UserDetailsService without a PasswordEncoder bean, which produces "There is no PasswordEncoder mapped for the id null"
+    - Returning the stored hash as the raw password from a custom login controller instead of using authenticationManager
+    - Throwing UsernameNotFoundException manually and catching it in the controller to reveal which usernames exist
+    - Forgetting that AuthenticationConfiguration is what exposes the auto-built AuthenticationManager in Spring Security 6
+  diagrams:
+    - title: Username and password authentication
+      description: How DaoAuthenticationProvider verifies credentials with UserDetailsService and PasswordEncoder.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant C as Client
+          participant AC as AuthController
+          participant PM as ProviderManager
+          participant DAO as DaoAuthenticationProvider
+          participant UDS as UserDetailsService
+          participant PE as PasswordEncoder
+          C->>AC: POST /api/v1/auth/login username, password
+          AC->>PM: authenticate(UsernamePasswordAuthenticationToken)
+          PM->>DAO: supports token? yes -> authenticate
+          DAO->>UDS: loadUserByUsername(username)
+          UDS-->>DAO: UserDetails with bcrypt hash and roles
+          DAO->>PE: matches(rawPassword, storedHash)
+          alt Match
+            PE-->>DAO: true
+            DAO-->>PM: Authenticated token (principal, authorities, authenticated=true)
+            PM-->>AC: Authentication
+            AC-->>C: 200 JWT access and refresh tokens
+          else Mismatch
+            PE-->>DAO: false
+            DAO-->>PM: BadCredentialsException
+            PM-->>AC: AuthenticationException
+            AC-->>C: 401 Unauthorized
+          end
+    - title: Core authentication types
+      description: Relationships between the central authentication components.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart LR
+          A["AuthenticationManager"] --> B["ProviderManager"]
+          B --> C["DaoAuthenticationProvider"]
+          B --> D["JwtAuthenticationProvider (custom)"]
+          C --> E["UserDetailsService"]
+          C --> F["PasswordEncoder"]
+          E --> G["UserRepository -> users + roles"]
+          D --> H["JwtDecoder / JwtService"]
+          B --> I["Authentication result"]
+          I --> J["SecurityContextHolder"]
+
+- title: SecurityContext and SecurityContextHolder
+  slug: security-context-holder
+  difficulty: MEDIUM
+  estimatedMinutes: 9
+  displayOrder: 3
+  shortExplanation: >-
+    SecurityContextHolder stores the SecurityContext of the current request, which contains the Authentication.
+    By default it uses a ThreadLocal, and SecurityContextHolderFilter loads and saves the context through a
+    SecurityContextRepository. Clear the context when running work on other threads so credentials do not leak.
+  keyConcepts:
+    - SecurityContextHolder.getContext().getAuthentication() returns the current Authentication or null
+    - Default strategy MODE_THREADLOCAL binds the context to the current thread; MODE_INHERITABLETHREADLOCAL copies it to child threads explicitly
+    - SecurityContextHolderFilter loads the context from the SecurityContextRepository (RequestAttributeSecurityContextRepository + HttpSessionSecurityContextRepository by default) and clears it after the request
+    - With stateless JWT APIs set SessionCreationPolicy.STATELESS and SecurityContextHolder.setContext(...) in the JWT filter - nothing is persisted in sessions
+    - "@AuthenticationPrincipal injects the principal into controller methods; @CurrentSecurityContext exposes the whole context"
+    - Avoid using thread-local context in @Async or parallel streams without capturing and restoring it explicitly
+  importantAnnotations:
+    - "@AuthenticationPrincipal"
+    - "@CurrentSecurityContext"
+    - "@AuthenticationPrincipalArgumentResolver"
+  codeExample: |-
+    @RestController
+    @RequestMapping("/api/v1/progress")
+    class ProgressController {
+
+        @GetMapping("/me")
+        UserProgress me(@AuthenticationPrincipal SpringMasterPrincipal principal) {
+            return progressService.forUser(principal.id()); // no manual SecurityContextHolder lookup
+        }
+    }
+
+    @Component
+    class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                FilterChain chain) throws ServletException, IOException {
+            String token = bearerToken(request).orElse(null);
+            if (token != null && securityContextHolder.getContext().getAuthentication() == null) {
+                JwtClaims claims = jwtService.parseAndValidate(token);
+                var authentication = new UsernamePasswordAuthenticationToken(
+                        new SpringMasterPrincipal(claims.userId(), claims.username()),
+                        null,
+                        claims.authorities());
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            }
+            chain.doFilter(request, response); // SecurityContextHolderFilter clears the context afterwards
+        }
+    }
+
+    // On a background thread, copy the context if the task needs the current user
+    SecurityContext context = SecurityContextHolder.getContext();
+    executor.submit(() -> {
+        SecurityContextHolder.setContext(context);
+        try {
+            auditService.recordAction();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    });
+  commonMistakes:
+    - Storing the Authentication in a static field or custom ThreadLocal instead of the SecurityContext
+    - Relying on SecurityContextHolder inside @Async methods, where the ThreadLocal is not propagated by default
+    - Forgetting to clear a manually set context on pooled threads, leaking one user's identity into another request
+    - Calling SecurityContextHolder.getContext().getAuthentication() in controllers when @AuthenticationPrincipal is available
+  diagrams:
+    - title: SecurityContext lifecycle per request
+      description: Loading, populating and clearing the thread-local security context.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant F as Security filter chain
+          participant SCF as SecurityContextHolderFilter
+          participant SCH as SecurityContextHolder
+          participant JWT as JwtAuthenticationFilter
+          participant C as Controller
+          participant REPO as SecurityContextRepository
+          F->>SCF: request enters
+          SCF->>REPO: loadContext(request)
+          REPO-->>SCF: empty context (stateless) or session context
+          SCF->>SCH: setContext(context)
+          SCF->>JWT: doFilter
+          JWT->>SCH: setContext(authenticated Authentication)
+          JWT->>C: doFilter -> controller
+          C->>SCH: @AuthenticationPrincipal resolved from context
+          C-->>F: response
+          F->>SCF: finally
+          SCF->>REPO: saveContext (skipped when stateless)
+          SCF->>SCH: clearContext()
+    - title: Where the current user comes from
+      description: Controller access patterns for the authenticated principal.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart LR
+          A["JWT filter or login filter"] --> B["SecurityContextHolder.setAuthentication"]
+          B --> C["SecurityContext on current thread"]
+          C --> D["@AuthenticationPrincipal parameter"]
+          C --> E["Authentication parameter in controller"]
+          C --> F["SpEL in @PreAuthorize: authentication.name"]
+          D --> G["Controller methods"]
+          E --> G
+          F --> G
+
+- title: Request Authorization and Matchers
+  slug: authorization-and-request-matchers
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 4
+  shortExplanation: >-
+    AuthorizationFilter enforces the rules declared in authorizeHttpRequests after authentication filters run.
+    Rules are evaluated in declaration order and the first match wins. Roles are authorities with a ROLE_ prefix,
+    so hasRole("ADMIN") checks ROLE_ADMIN while hasAuthority("topic:write") checks the exact string.
+  keyConcepts:
+    - requestMatchers select by path pattern (PathPattern), HTTP method, or both; more specific rules must come before anyRequest
+    - permitAll opens a rule, authenticated requires any authenticated user, denyAll blocks everyone
+    - hasRole("ADMIN") adds the ROLE_ prefix; hasAuthority("ROLE_ADMIN") is the exact equivalent without prefixing
+    - "access(AuthorizationManager) enables custom logic or SpEL web expressions in authorizeHttpRequests"
+    - hasAnyRole, hasAllRoles with role hierarchy support via RoleHierarchy bean (ROLE_ADMIN > ROLE_USER)
+    - CSRF protection and CORS preflight are checked outside or before authorization rules; permit OPTIONS preflight through CORS configuration
+  importantAnnotations:
+    - "@EnableWebSecurity"
+    - "@Bean"
+    - "@PreAuthorize"
+    - "@Order"
+  codeExample: |-
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        return http
+                .authorizeHttpRequests(auth -> auth
+                        // most specific first
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/topics/**", "/api/v1/categories/**").permitAll()
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/topics/**").hasAnyRole("ADMIN", "EDITOR")
+                        .requestMatchers("/api/v1/quiz/**").hasAuthority("quiz:take")
+                        .requestMatchers("/actuator/health").permitAll()
+                        .anyRequest().authenticated())
+                .build();
+    }
+
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_EDITOR\nROLE_EDITOR > ROLE_USER");
+    }
+  commonMistakes:
+    - Declaring anyRequest().authenticated() before a permitAll rule, making the later rule unreachable
+    - Using hasRole("ROLE_ADMIN") - it looks for ROLE_ROLE_ADMIN and always denies
+    - Mixing hasRole with bare authority names stored without the ROLE_ prefix in the database
+    - Trying to use MVC patterns like /**/admin or unsupported regex syntax instead of PathPattern syntax
+  diagrams:
+    - title: First-match authorization evaluation
+      description: Rules in authorizeHttpRequests are checked top to bottom.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Authenticated request reaches AuthorizationFilter"] --> B{"Method POST and path /api/v1/auth/login?"}
+          B -->|yes| C["permitAll - allow"]
+          B -->|no| D{"Method GET and path /api/v1/topics/**?"}
+          D -->|yes| E["permitAll - allow"]
+          D -->|no| F{"Path /api/v1/admin/**?"}
+          F -->|yes| G{"Authority ROLE_ADMIN?"}
+          G -->|yes| H["Allow"]
+          G -->|no| I["Deny - AccessDeniedException"]
+          F -->|no| J{"Path /api/v1/quiz/**?"}
+          J -->|yes| K{"Authority quiz:take?"}
+          K -->|yes| H
+          K -->|no| I
+          J -->|no| L["anyRequest().authenticated()"]
+          L --> M{"Authenticated?"}
+          M -->|yes| H
+          M -->|no| N["Entry point - 401"]
+
+- title: Method Security
+  slug: method-security
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 5
+  shortExplanation: >-
+    Method security enforces authorization at the service layer, where request URLs and HTTP methods no longer
+    describe the operation. Annotate a @Configuration class with @EnableMethodSecurity and use @PreAuthorize,
+    @PostAuthorize, @PreFilter or @PostFilter on Spring beans. Expressions can call beans and use the authentication
+    and method arguments.
+  keyConcepts:
+    - "@EnableMethodSecurity replaces the deprecated @EnableGlobalMethodSecurity and enables @PreAuthorize, @PostAuthorize, @PreFilter and @PostFilter by default"
+    - "@PreAuthorize checks before the method runs, ideal for ownership rules like @PreAuthorize(\"#username == authentication.name\")"
+    - "@PostAuthorize checks after execution using returnObject, useful when the decision needs the loaded entity"
+    - "@PreFilter and @PostFilter filter collection arguments or results element by element"
+    - Method security is applied by an AOP proxy - self-invocation (this.otherMethod()) bypasses the check
+    - In Spring Security 6, @EnableMethodSecurity's JSR-250 (@RolesAllowed) and @Secured support are opt-in via jsr250Enabled and securedEnabled
+  importantAnnotations:
+    - "@EnableMethodSecurity"
+    - "@PreAuthorize"
+    - "@PostAuthorize"
+    - "@PreFilter"
+    - "@PostFilter"
+    - "@Secured"
+  codeExample: |-
+    @Configuration
+    @EnableMethodSecurity // prePostEnabled defaults to true
+    class MethodSecurityConfig { }
+
+    @Service
+    class TopicAdminService {
+
+        private final TopicRepository topics;
+
+        TopicAdminService(TopicRepository topics) {
+            this.topics = topics;
+        }
+
+        @PreAuthorize("hasRole('ADMIN') or hasAuthority('topic:write')")
+        @Transactional
+        TopicDetailResponse create(CreateTopicRequest request) {
+            return TopicDetailResponse.from(topics.save(Topic.from(request)));
+        }
+
+        @PreAuthorize("#username == authentication.name or hasRole('ADMIN')")
+        @Transactional(readOnly = true)
+        List<TopicProgress> progressOf(String username) {
+            return progressRepository.findByUserUsername(username);
+        }
+
+        @PostAuthorize("returnObject.ownerUsername == authentication.name or hasRole('ADMIN')")
+        @Transactional(readOnly = true)
+        AttemptResult getAttempt(Long attemptId) {
+            return attemptService.findResult(attemptId); // runs first, then checks ownership
+        }
+
+        @PreAuthorize("hasRole('ADMIN')")
+        @PostFilter("filterObject.published or hasRole('ADMIN')")
+        List<Topic> visibleTopics() {
+            return topics.findAll();
+        }
+    }
+  commonMistakes:
+    - Calling an @PreAuthorize method from another method of the same bean, which bypasses the proxy and the check
+    - Checking only at the controller and missing direct service calls from other components or scheduled jobs
+    - Forgetting that @PostAuthorize runs after the query and can leak timing or side effects - prefer @PreAuthorize when possible
+    - Using deprecated @EnableGlobalMethodSecurity and @Secured by habit when @PreAuthorize is more expressive
+  diagrams:
+    - title: Method security through an AOP proxy
+      description: How a caller invokes the secured method through a proxy that evaluates the expression first.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant C as Caller (controller)
+          participant P as AOP proxy for TopicAdminService
+          participant M as AuthorizationManagerBeforeMethodInterceptor
+          participant T as Target TopicAdminService
+          C->>P: create(request)
+          P->>M: intercept method invocation
+          M->>M: evaluate @PreAuthorize hasRole('ADMIN') or hasAuthority('topic:write')
+          alt Allowed
+            M-->>P: proceed
+            P->>T: create(request)
+            T-->>P: TopicDetailResponse
+            P-->>C: result
+          else Denied
+            M-->>C: AuthorizationDeniedException -> 403
+          end
+          Note over T: this.internalSecuredMethod() skips the proxy
+    - title: Choosing a method security annotation
+      description: Decision guide for pre, post and filtering checks.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart TD
+          A["Need authorization in a service method?"] --> B{"Can the rule be decided from arguments and Authentication?"}
+          B -->|yes| C["@PreAuthorize - check before running, cheapest"]
+          B -->|no| D{"Does it depend on the loaded return value?"}
+          D -->|yes| E["@PostAuthorize - check after loading, use returnObject"]
+          D -->|no| F["Custom AuthorizationManager or service check"]
+          G["Need to filter a collection?"] --> H["@PreFilter on argument or @PostFilter on result"]
+
+- title: Password Storage and BCrypt Encoding
+  slug: password-encoding-bcrypt
+  difficulty: EASY
+  estimatedMinutes: 8
+  displayOrder: 6
+  shortExplanation: >-
+    Passwords must be stored as slow, salted one-way hashes. Spring Security's PasswordEncoder abstraction defaults
+    to BCrypt through DelegatingPasswordEncoder, which prefixes hashes with an id like {bcrypt} so algorithms can be
+    upgraded later. Never encrypt passwords reversibly and never log them.
+  keyConcepts:
+    - BCrypt embeds a random salt and cost factor in the hash, so the same password produces different hashes each time
+    - DelegatingPasswordEncoder stores {bcrypt}$2a$10$... and can verify legacy {noop} or {pbkdf2} hashes during migration
+    - PasswordEncoderFactories.createDelegatingPasswordEncoder() is the recommended bean; BCryptPasswordEncoder.matches checks hashes
+    - Use encode() when storing or changing a password and matches() for verification - never compare strings directly
+    - Higher BCrypt strength costs more CPU per login and per registration, a deliberate brute-force defense
+    - If you store your own strings without the {id} prefix, configure a plain BCryptPasswordEncoder bean instead of the delegating one
+  importantAnnotations:
+    - "@Bean"
+    - "@Service"
+    - "@Configuration"
+  codeExample: |-
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder(); // {bcrypt} default
+    }
+
+    @Service
+    class RegistrationService {
+        private final UserRepository users;
+        private final PasswordEncoder passwordEncoder;
+
+        RegistrationService(UserRepository users, PasswordEncoder passwordEncoder) {
+            this.users = users;
+            this.passwordEncoder = passwordEncoder;
+        }
+
+        @Transactional
+        User register(String username, String rawPassword) {
+            if (users.existsByUsername(username)) {
+                throw new InvalidRequestException("Username already taken");
+            }
+            String hash = passwordEncoder.encode(rawPassword); // {bcrypt}$2a$10$...
+            return users.save(User.builder().username(username).passwordHash(hash).build());
+        }
+    }
+
+    // Migrating an existing hash to a stronger format
+    if (passwordEncoder.upgradeEncoding(user.getPasswordHash())) {
+        user.setPasswordHash(passwordEncoder.encode(rawPassword));
+    }
+  commonMistakes:
+    - Storing hashes without the {id} prefix while using DelegatingPasswordEncoder, causing verification to fail
+    - Using MD5 or SHA-256 directly, which are far too fast and unsalted
+    - Truncating BCrypt passwords silently - BCrypt only considers the first 72 bytes
+    - Returning the password hash in API responses or logging request bodies that contain passwords
+  diagrams:
+    - title: Password verification with DelegatingPasswordEncoder
+      description: How a stored prefixed hash is decoded and verified against a raw password.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Raw password from login request"] --> B["DelegatingPasswordEncoder.matches(raw, stored)"]
+          B --> C{"Stored value starts with {id}?"}
+          C -->|"{bcrypt}$2a$10$..."| D["Delegate to BCryptPasswordEncoder"]
+          C -->|"{pbkdf2}..."| E["Delegate to Pbkdf2PasswordEncoder"]
+          C -->|no prefix| F["IllegalArgumentException: no PasswordEncoder mapped for id null"]
+          D --> G["Extract salt and cost from stored hash, hash raw password"]
+          E --> G
+          G --> H{"Computed hash equals stored hash?"}
+          H -->|yes| I["Authenticated"]
+          H -->|no| J["BadCredentialsException"]
+
+- title: CORS Configuration
+  slug: cors-configuration
+  difficulty: MEDIUM
+  estimatedMinutes: 9
+  displayOrder: 7
+  shortExplanation: >-
+    Browsers enforce the same-origin policy: JavaScript on one origin cannot read responses from another origin unless
+    the server sends CORS headers. For non-simple requests the browser first sends an OPTIONS preflight. In Spring
+    Security add http.cors(withDefaults()) and expose a CorsConfigurationSource bean so CORS runs before authentication.
+  keyConcepts:
+    - Origin = scheme + host + port; different port means different origin, so localhost:4200 calling localhost:8080 is cross-origin
+    - Simple requests send Origin and expect Access-Control-Allow-Origin; preflighted requests add OPTIONS plus Access-Control-Request-Method and Access-Control-Request-Headers
+    - Credentials mode (cookies or Authorization with fetch credentials include) requires allowCredentials true and a concrete allowed origin, never wildcard
+    - Declare UrlBasedCorsConfigurationSource with allowedOrigins, allowedMethods, allowedHeaders, exposedHeaders, allowCredentials, maxAge
+    - http.cors(withDefaults()) picks up the CorsConfigurationSource bean and places CorsFilter before security so preflight requests are not rejected with 401
+    - During development an Angular dev-server proxy avoids CORS entirely because the browser sees one origin
+  importantAnnotations:
+    - "@Bean"
+    - "@Configuration"
+    - "@CrossOrigin"
+  codeExample: |-
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(@Value("${app.cors.allowed-origins}") List<String> origins) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(origins); // e.g. http://localhost:4200 - exact origins
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        config.setExposedHeaders(List.of("Location"));
+        config.setAllowCredentials(true);
+        config.setMaxAge(3600L); // cache preflight for one hour
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", config);
+        return source;
+    }
+
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        return http
+                .cors(Customizer.withDefaults()) // integrates the CorsConfigurationSource bean
+                .csrf(csrf -> csrf.disable())
+                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .build();
+    }
+  commonMistakes:
+    - Combining allowedOrigins("*") with allowCredentials(true), which is invalid and rejected by browsers
+    - Enabling CORS only on controllers while Security rejects the OPTIONS preflight before it reaches MVC
+    - Using allowedOriginPatterns("*") with credentials in production instead of an explicit allowlist
+    - Forgetting that the Authorization header triggers a preflight, then not allowing it in allowedHeaders
+  diagrams:
+    - title: CORS preflight then actual request
+      description: Browser preflight OPTIONS request handled by the CORS filter before security authorization.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant B as Browser (http://localhost:4200)
+          participant CF as Spring Security CorsFilter
+          participant AF as AuthorizationFilter
+          participant API as TopicController
+          B->>CF: OPTIONS /api/v1/topics Authorization: Bearer ..., Access-Control-Request-Method: POST
+          CF->>CF: origin allowed? method and headers allowed?
+          CF-->>B: 200 Access-Control-Allow-Origin, Allow-Methods, Allow-Headers, Max-Age
+          Note over B: Preflight cached - no security authorization needed
+          B->>CF: POST /api/v1/topics Authorization: Bearer ...
+          CF->>AF: no Origin preflight, continue chain
+          AF->>API: authorized -> create topic
+          API-->>B: 201 Location + Access-Control-Allow-Origin
+
+- title: CSRF Protection
+  slug: csrf-protection
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 8
+  shortExplanation: >-
+    CSRF attacks trick a logged-in user's browser into sending state-changing requests to a site that trusts the
+    user's cookies. Spring Security defends by requiring an unpredictable token on unsafe requests. Stateless APIs
+    authenticated only by Authorization headers do not rely on ambient browser credentials, so CSRF is legitimately
+    disabled there; cookie or session based apps must keep it enabled.
+  keyConcepts:
+    - CSRF protection applies to POST, PUT, PATCH and DELETE by default; GET, HEAD, OPTIONS and TRACE are ignored
+    - Default storage is HttpSessionCsrfTokenRepository; SPAs commonly use CookieCsrfTokenRepository.withHttpOnlyFalse() and send the X-XSRF-TOKEN header
+    - Angular's HttpClient reads the XSRF-TOKEN cookie and echoes it in X-XSRF-TOKEN automatically for same-origin requests
+    - For a stateless REST API with sessionCreationPolicy STATELESS and Bearer tokens in localStorage, csrf(csrf -> csrf.disable()) is appropriate
+    - If authentication uses cookies, keep CSRF enabled even for fetch or axios calls - SameSite cookies are defense in depth, not a replacement
+    - Logout and other POST endpoints need the CSRF token too; tests must include .with(csrf())
+  importantAnnotations:
+    - "@EnableWebSecurity"
+    - "@Bean"
+    - "@Configuration"
+  codeExample: |-
+    // Pattern A - stateless JWT API where the browser never auto-attaches credentials
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        return http
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .build();
+    }
+
+    // Pattern B - SPA authenticated with an HttpOnly session cookie
+    @Bean
+    SecurityFilterChain browserSecurity(HttpSecurity http) throws Exception {
+        return http
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/v1/auth/csrf").permitAll()
+                        .anyRequest().authenticated())
+                .build();
+    }
+
+    // MockMvc test for a protected POST
+    mockMvc.perform(post("/api/v1/topics").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+            .andExpect(status().isCreated());
+  commonMistakes:
+    - Disabling CSRF on a cookie or session authenticated application and creating a real vulnerability
+    - Disabling CSRF on a token API but storing the JWT in a cookie without SameSite and without CSRF protection
+    - Getting 403 on logout or POST forms in tests because the CSRF token was not sent
+    - Assuming CORS blocks CSRF - CORS restricts reading responses, while CSRF exploits writing via simple requests
+  diagrams:
+    - title: CSRF attack and token defense
+      description: Why ambient cookies enable CSRF and how the synchronizer token blocks the forged request.
+      diagramType: sequence
+      displayOrder: 1
+      mermaidCode: |-
+        sequenceDiagram
+          participant U as User browser
+          participant E as evil.example
+          participant A as bank.example
+          U->>A: Login -> session cookie stored
+          U->>E: Visits attacker page
+          E->>A: Hidden form POST /transfer (browser attaches session cookie)
+          alt CSRF protection enabled
+            A->>A: Unsafe request missing valid token -> 403
+            A-->>U: Request rejected
+          else CSRF disabled
+            A->>A: Cookie authenticates request, no token required
+            A-->>U: Transfer executed
+          end
+          Note over U,A: Legitimate SPA sends X-XSRF-TOKEN echoed from the XSRF-TOKEN cookie
+    - title: When to keep or disable CSRF in Spring Security 6
+      description: Decision guide based on how credentials are attached to requests.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart TD
+          A["Does authentication rely on cookies or sessions?"] -->|no - Authorization header only, STATELESS| B["Disable CSRF, do not store tokens in cookies"]
+          A -->|yes| C["Keep CSRF enabled"]
+          C --> D{"Server-rendered pages or SPA?"}
+          D -->|Thymeleaf / JSP forms| E["Hidden _csrf field rendered by view, session token"]
+          D -->|Angular SPA| F["CookieCsrfTokenRepository.withHttpOnlyFalse + X-XSRF-TOKEN header"]
+          C --> G["Also set SameSite and HTTPS as defense in depth"]

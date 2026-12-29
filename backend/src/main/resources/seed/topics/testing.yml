@@ -1,0 +1,482 @@
+- title: JUnit 5 and Mockito Fundamentals
+  slug: junit5-and-mockito
+  difficulty: EASY
+  estimatedMinutes: 9
+  displayOrder: 1
+  shortExplanation: >-
+    JUnit 5 (Jupiter) structures tests with @Test, lifecycle callbacks and parameterized cases; Mockito replaces
+    collaborators with mocks so a unit test stays fast and focused. Use MockitoExtension with @Mock and
+    @InjectMocks, stub only what the test needs, and verify interactions that are part of the contract.
+  keyConcepts:
+    - "@Test marks a test method; @BeforeEach and @AfterEach run around every test, @BeforeAll and @AfterAll once per class (static)"
+    - "@DisplayName and @Nested document intent; AssertJ assertThat offers fluent assertions with clear failure messages"
+    - "@ParameterizedTest with @ValueSource, @CsvSource or @MethodSource runs one test over many inputs"
+    - "@ExtendWith(MockitoExtension.class) initializes @Mock, @Spy and @InjectMocks and enforces strict stubbing"
+    - Use when(...).thenReturn(...) for stubs and verify(mock).method(...) for behavior that matters; ArgumentCaptor inspects arguments
+    - Prefer real objects for value types and mocks only at boundaries - repository, HTTP client, clock
+  importantAnnotations:
+    - "@Test"
+    - "@BeforeEach"
+    - "@ParameterizedTest"
+    - "@ExtendWith"
+    - "@Mock"
+    - "@InjectMocks"
+    - "@Nested"
+  codeExample: |-
+    @ExtendWith(MockitoExtension.class)
+    class TopicServiceTest {
+
+        @Mock
+        private TopicRepository topicRepository;
+
+        @Mock
+        private CategoryRepository categoryRepository;
+
+        @InjectMocks
+        private TopicService topicService;
+
+        @BeforeEach
+        void setUp() {
+            // constructor injection via @InjectMocks; explicit construction is equally fine
+        }
+
+        @Test
+        @DisplayName("getBySlug maps a topic with its category")
+        void getBySlugReturnsDetail() {
+            Category security = Category.builder().id(5L).name("Spring Security").slug("spring-security").build();
+            Topic topic = Topic.builder().id(1L).category(security)
+                    .title("Security Filter Chain").slug("spring-security-filter-chain").build();
+            when(topicRepository.findBySlug("spring-security-filter-chain")).thenReturn(Optional.of(topic));
+
+            TopicDetailResponse result = topicService.getBySlug("spring-security-filter-chain");
+
+            assertThat(result.slug()).isEqualTo("spring-security-filter-chain");
+            assertThat(result.category().slug()).isEqualTo("spring-security");
+            verify(topicRepository).findBySlug("spring-security-filter-chain");
+        }
+
+        @Test
+        void getBySlugThrowsNotFound() {
+            when(topicRepository.findBySlug("missing")).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> topicService.getBySlug("missing"))
+                    .isInstanceOf(ResourceNotFoundException.class)
+                    .hasMessage("Topic not found: missing");
+        }
+
+        @ParameterizedTest
+        @CsvSource({"spring-ioc-container, 8", "n-plus-one-select-problem, 15"})
+        void estimatedMinutesArePositive(String slug, int minutes) {
+            assertThat(minutes).isPositive();
+        }
+    }
+  commonMistakes:
+    - Mocking every class including the class under test, leaving the test coupled to implementation instead of behavior
+    - Stubbing methods that are never called - Mockito strictness turns that into UnnecessaryStubbingException
+    - Asserting only verify() calls and never checking the returned result or thrown exception
+    - Sharing mutable state between tests through non-static fields without @BeforeEach, causing order-dependent failures
+  diagrams:
+    - title: Arrange-Act-Assert with mocks
+      description: How a Mockito unit test surrounds the class under test.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["Arrange: @Mock collaborators, stub needed calls"] --> B["Act: call TopicService.getBySlug"]
+          B --> C["Collaborators return stubbed values or throw"]
+          C --> D["Assert: AssertJ on result or exception"]
+          D --> E["Verify: optional interaction checks"]
+
+- title: Spring Boot Test Slices and Context Caching
+  slug: spring-boot-test-slices
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 2
+  shortExplanation: >-
+    @SpringBootTest loads the full application context and is slow; test slices load only the layer under test.
+    @WebMvcTest boots MVC infrastructure with a mock web environment, @DataJpaTest configures JPA repositories with
+    a transactional test EntityManager, and @JsonTest tests serialization. Spring caches contexts by configuration,
+    so mixing test annotations carelessly multiplies startup time.
+  keyConcepts:
+    - "@WebMvcTest(Controller.class) loads controllers, @ControllerAdvice, filters and converters but not @Service or @Repository beans - mock them with @MockitoBean"
+    - "@DataJpaTest scans repositories and entities, wraps each test in a rolled-back transaction and replaces the DataSource unless @AutoConfigureTestDatabase(replace = NONE)"
+    - "@JsonTest tests Jackson serialization with @JsonTest and JacksonTester; @RestClientTest tests RestClient builders with MockRestServiceServer"
+    - "@MockitoBean (Spring Boot 3.4+) replaces the deprecated @MockBean; @TestBean replaces @SpyBean"
+    - Context caching keys on configuration - same annotations, properties and bean customizations share one context
+    - Use @SpringBootTest only for cross-layer flows; prefer slices plus a few full integration tests for speed
+  importantAnnotations:
+    - "@SpringBootTest"
+    - "@WebMvcTest"
+    - "@DataJpaTest"
+    - "@JsonTest"
+    - "@AutoConfigureTestDatabase"
+    - "@MockitoBean"
+    - "@TestConfiguration"
+  codeExample: |-
+    @WebMvcTest(TopicController.class)
+    @AutoConfigureMockMvc(addFilters = false)
+    class TopicControllerTest {
+
+        @Autowired
+        private MockMvc mockMvc;
+
+        @MockitoBean
+        private TopicService topicService;
+
+        @Test
+        void returnsNotFoundErrorBody() throws Exception {
+            when(topicService.getBySlug("nope")).thenThrow(new ResourceNotFoundException("Topic", "nope"));
+
+            mockMvc.perform(get("/api/v1/topics/nope"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Topic not found: nope"));
+        }
+    }
+
+    @DataJpaTest
+    @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+    @Import(MySqlTestSupport.class)
+    class TopicRepositoryTest {
+
+        @Autowired
+        private TopicRepository topicRepository;
+
+        @Autowired
+        private EntityManager entityManager;
+
+        @Test
+        void specificationFiltersByDifficulty() {
+            // persists fixtures, flushes, then queries through Spring Data
+        }
+    }
+
+    // Context caching: these two classes share a context
+    // @SpringBootTest + @ActiveProfiles("test") vs @SpringBootTest + @ActiveProfiles("dev") -> two contexts
+  commonMistakes:
+    - Annotating tests with both @SpringBootTest and @WebMvcTest or extra @AutoConfigure* annotations, breaking caching and loading everything
+    - Injecting a service into @WebMvcTest instead of mocking it, which fails with NoSuchBeanDefinitionException
+    - Using @MockBean on every test when only one controller is loaded, or forgetting it in Boot 3.4+ and using deprecated APIs
+    - Creating new @TestConfiguration classes per test class that differ slightly, forcing a new application context each time
+  diagrams:
+    - title: Choosing the right Spring Boot test style
+      description: Decision guide from pure unit tests up to full context tests.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["What are you testing?"] --> B{"Pure logic with mocked collaborators?"}
+          B -->|yes| C["Plain JUnit 5 + Mockito - no Spring context"]
+          B -->|no| D{"HTTP contract, status codes, JSON, validation?"}
+          D -->|yes| E["@WebMvcTest + MockMvc + @MockitoBean services (and security test support)"]
+          D -->|no| F{"JPA queries, mappings, specifications?"}
+          F -->|yes| G["@DataJpaTest + Testcontainers MySQL + @AutoConfigureTestDatabase(replace = NONE)"]
+          F -->|no| H{"Serialization only?"}
+          H -->|yes| I["@JsonTest with JacksonTester"]
+          H -->|no| J["@SpringBootTest for full integration flows"]
+    - title: Context caching across test classes
+      description: Identical context configuration is reused; differences create separate cached contexts.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart LR
+          A["TopicControllerTest @WebMvcTest + @MockitoBean TopicService"] --> K1["Context A - cached"]
+          B["CategoryControllerTest @WebMvcTest + @MockitoBean CategoryService"] --> K2["Context B - different beans, cached separately"]
+          C["DiagramControllerTest @WebMvcTest + @MockitoBean DiagramService"] --> K3["Context C"]
+          D["TopicControllerTest second test method"] --> K1
+
+- title: Testing REST APIs with MockMvc
+  slug: mockmvc-api-testing
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 3
+  shortExplanation: >-
+    MockMvc drives Spring MVC without starting a real HTTP server, so tests cover routing, binding, validation,
+    serialization, exception handling and security filters in milliseconds. Use jsonPath assertions for the JSON
+    contract, and include Spring Security test support when filters are active.
+  keyConcepts:
+    - "@AutoConfigureMockMvc with @SpringBootTest runs MockMvc with the full context; @WebMvcTest auto-configures MockMvc for the controller slice"
+    - perform(get(...).param(...).contentType(APPLICATION_JSON).content(json)) returns a result asserted with status(), jsonPath(), content()
+    - "@MockitoBean replaces services; @WebMvcTest without addFilters = false still runs Spring Security filters with default login page behavior"
+    - Spring Security test - @WithMockUser(roles = "ADMIN") or post(...).with(user(...)), .with(csrf()) for unsafe methods and jwt() support for custom filters
+    - ObjectMapper serializes request bodies in tests; jsonPath with Hamcrest matchers checks values, lengths and nested fields
+    - Test error contracts too - 400 validation field errors, 401 unauthenticated, 403 forbidden, 404 not found
+  importantAnnotations:
+    - "@AutoConfigureMockMvc"
+    - "@WebMvcTest"
+    - "@SpringBootTest"
+    - "@MockitoBean"
+    - "@WithMockUser"
+  codeExample: |-
+    @WebMvcTest(TopicController.class)
+    @AutoConfigureMockMvc(addFilters = false)
+    class TopicControllerTest {
+
+        @Autowired
+        private MockMvc mockMvc;
+
+        @Autowired
+        private ObjectMapper objectMapper;
+
+        @MockitoBean
+        private TopicService topicService;
+
+        @Test
+        void listBindsFiltersAndReturnsPage() throws Exception {
+            when(topicService.list(eq("spring-security"), eq(Difficulty.MEDIUM), eq("filter"), any(Pageable.class)))
+                    .thenReturn(new PageResponse<>(List.of(summary()), 0, 12, 1, 1, true, true));
+
+            mockMvc.perform(get("/api/v1/topics")
+                            .param("category", "spring-security")
+                            .param("difficulty", "MEDIUM")
+                            .param("search", "filter")
+                            .param("size", "12"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content[0].slug").value("spring-security-filter-chain"))
+                    .andExpect(jsonPath("$.totalElements").value(1));
+        }
+
+        @Test
+        void rejectsInvalidDifficulty() throws Exception {
+            mockMvc.perform(get("/api/v1/topics").param("difficulty", "IMPOSSIBLE"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.message", containsString("Invalid value 'IMPOSSIBLE'")));
+        }
+
+        @Test
+        @WithMockUser(roles = "ADMIN")
+        void adminPostRequiresCsrfWhenFiltersEnabled() throws Exception {
+            String body = objectMapper.writeValueAsString(Map.of("title", "New topic", "slug", "new-topic"));
+            mockMvc.perform(post("/api/v1/admin/topics")
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isCreated());
+        }
+    }
+  commonMistakes:
+    - Using addFilters = false to make tests pass and never testing authentication and authorization rules
+    - Forgetting .with(csrf()) on POST tests when CSRF is enabled, then getting puzzling 403 responses
+    - Asserting the entire JSON string with content().json(...) exact matching and breaking on every harmless field addition
+    - Stubbing services with any() for all arguments so the test never notices wrong query parameter binding
+  diagrams:
+    - title: MockMvc request execution without a server
+      description: MockMvc invokes the filter chain and DispatcherServlet in-process.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["mockMvc.perform(get /api/v1/topics)"] --> B["MockMvc"]
+          B --> C["Filter chain (or skipped when addFilters = false)"]
+          C --> D["DispatcherServlet"]
+          D --> E["TopicController"]
+          E --> F{"@MockitoBean TopicService"}
+          F -->|returns page| G["JSON response"]
+          F -->|throws exception| H["GlobalExceptionHandler"]
+          H --> I["ErrorResponse JSON"]
+          G --> J["ResultActions: status, jsonPath, header assertions"]
+          I --> J
+
+- title: Integration Testing with Testcontainers
+  slug: testcontainers-integration-tests
+  difficulty: MEDIUM
+  estimatedMinutes: 11
+  displayOrder: 4
+  shortExplanation: >-
+    Testcontainers starts real Docker containers per test run, so integration tests exercise MySQL, Flyway migrations
+    and Hibernate against the same database engine as production. With Spring Boot 3.1+ annotate the container bean
+    with @ServiceConnection and Spring Boot wires the datasource automatically.
+  keyConcepts:
+    - Add org.testcontainers:junit-jupiter and org.testcontainers:mysql test dependencies plus a Docker runtime
+    - "@ServiceConnection on a MySQLContainer bean replaces @DynamicPropertySource boilerplate and creates a datasource pointing at the container"
+    - With @DataJpaTest set @AutoConfigureTestDatabase(replace = NONE) or Spring tries to replace the datasource with an embedded one
+    - Singleton container pattern - one static container started once per JVM (or @Container with @Testcontainers for per-class lifecycle)
+    - Flyway runs against the container, so migrations are tested too; ddl-auto validate proves entities match the schema
+    - Containers are cleaned up by Ryuk on JVM exit; reuse can speed local runs but CI should start clean
+  importantAnnotations:
+    - "@Testcontainers"
+    - "@Container"
+    - "@ServiceConnection"
+    - "@DataJpaTest"
+    - "@AutoConfigureTestDatabase"
+    - "@DynamicPropertySource"
+  codeExample: |-
+    @TestConfiguration(proxyBeanMethods = false)
+    public class MySqlTestSupport {
+
+        private static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.0"))
+                .withDatabaseName("springmaster")
+                .withUsername("springmaster")
+                .withPassword("springmaster");
+
+        static {
+            MYSQL.start(); // singleton: started once for the whole test JVM
+        }
+
+        @Bean
+        @ServiceConnection
+        public MySQLContainer<?> mysqlContainer() {
+            return MYSQL;
+        }
+    }
+
+    @DataJpaTest
+    @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+    @Import(MySqlTestSupport.class)
+    class TopicRepositoryTest {
+
+        @Autowired
+        private TopicRepository topicRepository;
+
+        @Autowired
+        private EntityManager entityManager;
+
+        @Test
+        void findBySlugLoadsJsonListsAndOrderedDiagrams() {
+            // save entities, entityManager.flush(); entityManager.clear(); then query
+        }
+    }
+
+    // Alternative per-class lifecycle
+    @Testcontainers
+    @SpringBootTest
+    class FullFlowIT {
+        @Container
+        @ServiceConnection
+        static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.0");
+    }
+  commonMistakes:
+    - Forgetting @AutoConfigureTestDatabase(replace = NONE) on @DataJpaTest, so the Testcontainer is ignored and an embedded database is used
+    - Starting a container per test method, making the suite take minutes instead of seconds
+    - Assuming a container volume persists between tests - each test must create its own fixtures
+    - Using H2 in tests and MySQL in production, hiding dialect, constraint and JSON column differences
+  diagrams:
+    - title: Testcontainers wiring with @ServiceConnection
+      description: How Spring Boot discovers the MySQL container and configures the datasource and Flyway.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Test JVM starts"] --> B["Static MySQLContainer starts via Docker"]
+          B --> C["@ServiceConnection bean registered in test context"]
+          C --> D["ServiceConnection auto-configures DataSource"]
+          D --> E["Flyway runs V1__init_schema.sql against container"]
+          E --> F["Hibernate validates entities with ddl-auto=validate"]
+          F --> G["@DataJpaTest repositories run real SQL against MySQL 8"]
+          G --> H["JVM exits - Ryuk stops and removes container"]
+
+- title: Testing Persistence and Transaction Boundaries
+  slug: testing-transactions-and-persistence
+  difficulty: HARD
+  estimatedMinutes: 12
+  displayOrder: 5
+  shortExplanation: >-
+    JPA tests are easy to get wrong because @DataJpaTest wraps each test in a transaction that never commits.
+    Lazy loading works in that single session, flushing is deferred, and production bugs stay hidden. Flush and clear
+    the EntityManager to force real SQL, assert statement counts for fetch strategies, and test service transaction
+    boundaries without a wrapping test transaction.
+  keyConcepts:
+    - "@DataJpaTest is @Transactional by default, so changes roll back after each test and everything runs in one persistence context"
+    - Flush before querying to exercise database constraints and defaults; clear to detach entities so later reads hit SQL, not the first-level cache
+    - LazyInitializationException bugs only appear after the transaction closes - test service methods without a wrapping test transaction or manually clear the context
+    - Hibernate Statistics (hibernate.generate_statistics=true) or datasource-proxy assert query counts to guard against N+1 regressions
+    - "@Transactional on a @SpringBootTest test method wraps the whole test and hides real commit behavior; use TransactionTemplate or separate test methods with cleanup instead"
+    - Testcontainers MySQL catches strict mode, unique constraint, JSON column and Instant precision mismatches that H2 does not
+  importantAnnotations:
+    - "@DataJpaTest"
+    - "@Transactional"
+    - "@Rollback"
+    - "@Commit"
+    - "@Sql"
+    - "@AutoConfigureTestDatabase"
+  codeExample: |-
+    @DataJpaTest
+    @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+    @Import(MySqlTestSupport.class)
+    class TopicRepositoryTest {
+
+        @Autowired
+        private TopicRepository topicRepository;
+
+        @Autowired
+        private EntityManager entityManager;
+
+        @Test
+        void lazyCollectionRequiresInitializationAfterContextClear() {
+            Topic saved = topicRepository.save(topicWithDiagrams());
+            entityManager.flush();
+            entityManager.clear(); // detach everything, force SQL on next read
+
+            Topic reloaded = topicRepository.findBySlug(saved.getSlug()).orElseThrow();
+            assertThat(Hibernate.isInitialized(reloaded.getDiagrams())).isTrue();
+        }
+
+        @Test
+        void bulkUpdateIsVisibleAfterClear() {
+            Topic saved = persistTopic();
+            entityManager.flush();
+            entityManager.clear();
+
+            topicRepository.updateEstimatedMinutes(saved.getSlug(), 25); // @Modifying
+            entityManager.flush();
+            entityManager.clear();
+
+            assertThat(topicRepository.findBySlug(saved.getSlug()).orElseThrow().getEstimatedMinutes())
+                    .isEqualTo(25);
+        }
+
+        private Topic persistTopic() { /* build and save fixture */ }
+    }
+
+    // Without a wrapping test transaction, verify real commit and rollback behavior
+    @SpringBootTest
+    class RegistrationServiceIT {
+
+        @Autowired
+        private RegistrationService registrationService;
+
+        @Autowired
+        private UserRepository userRepository;
+
+        @Test
+        void duplicateUsernameRollsBackInsert() {
+            registrationService.register("mazen", "secret-password");
+            assertThatThrownBy(() -> registrationService.register("mazen", "other-password"))
+                    .isInstanceOf(InvalidRequestException.class);
+            assertThat(userRepository.count()).isEqualTo(1);
+        }
+    }
+  commonMistakes:
+    - Trusting repository tests inside the rolled-back test transaction to reveal lazy-loading failures or transaction propagation bugs
+    - Forgetting flush() before JPQL queries, so constraints are never actually exercised
+    - Using @Commit or manual deletes without cleaning related tables, creating order-dependent tests
+    - Asserting query counts with statistics enabled but without clear(), so cached entities skip the SQL under test
+  diagrams:
+    - title: What @DataJpaTest rollback hides
+      description: Inside one test transaction, cached entities and deferred flush can mask production issues.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["@DataJpaTest starts test transaction"] --> B["save(topic) - INSERT deferred"]
+          B --> C["findBySlug() - auto-flush, same persistence context returns cached entity"]
+          C --> D["Test passes although no real commit happened"]
+          D --> E["Rollback - nothing committed"]
+          F["Manual flush() then clear()"] --> G["INSERT executed, constraints checked"]
+          G --> H["clear() detaches entities"]
+          H --> I["Next read hits DB and initializes what production would touch"]
+          I --> J["Commit outside test or service-level test verifies real boundaries"]
+    - title: Query count assertions for fetch strategies
+      description: Measuring SQL statements to keep N+1 regressions out of the codebase.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant T as Repository test
+          participant ST as Hibernate Statistics
+          participant DB as MySQL container
+          T->>ST: clear(), getPrepareStatementCount()
+          T->>DB: findAll with @EntityGraph(category)
+          DB-->>T: rows with categories joined
+          T->>ST: assert prepareStatementCount incremented by 1
+          Note over T,DB: A lazy loop would increment by N + 1 and fail the assertion

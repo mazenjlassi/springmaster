@@ -1,0 +1,465 @@
+- title: Spring MVC Request Flow and DispatcherServlet
+  slug: spring-mvc-request-flow
+  difficulty: EASY
+  estimatedMinutes: 9
+  displayOrder: 1
+  shortExplanation: >-
+    DispatcherServlet is the front controller of Spring MVC. Every request is mapped to a handler by a
+    HandlerMapping, invoked through a HandlerAdapter with arguments resolved by HandlerMethodArgumentResolvers,
+    and the return value is converted by a HandlerMethodReturnValueHandler. Interceptors wrap the call and
+    HandlerExceptionResolvers turn failures into responses.
+  keyConcepts:
+    - DispatcherServlet receives every request and delegates to pluggable strategies instead of handling it itself
+    - RequestMappingHandlerMapping finds the handler method by URL, HTTP method, headers, consumes and produces
+    - RequestMappingHandlerAdapter resolves arguments (@PathVariable, @RequestBody, @ModelAttribute, ...) and converts the return value
+    - HandlerInterceptor preHandle, postHandle and afterCompletion run around handler invocation
+    - Exceptions are routed to HandlerExceptionResolver implementations, including @ExceptionHandler methods and @RestControllerAdvice
+    - In Spring Boot the servlet is auto-configured and mapped to /; spring.mvc.servlet.path can change the prefix
+  importantAnnotations:
+    - "@Controller"
+    - "@RestController"
+    - "@RequestMapping"
+    - "@GetMapping"
+    - "@ResponseBody"
+    - "@RestControllerAdvice"
+  codeExample: |-
+    @RestController
+    @RequestMapping("/api/v1/topics")
+    class TopicController {
+
+        private final TopicService service;
+
+        TopicController(TopicService service) {
+            this.service = service;
+        }
+
+        @GetMapping("/{slug}")
+        TopicDetailResponse get(@PathVariable String slug) {
+            return service.getBySlug(slug); // returned object is serialized to JSON by HttpMessageConverter
+        }
+    }
+
+    @Component
+    class TimingInterceptor implements HandlerInterceptor {
+        @Override
+        public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+            request.setAttribute("start", System.nanoTime());
+            return true; // false would stop the chain
+        }
+    }
+  commonMistakes:
+    - Returning a view name from a @RestController method; the string is written as the response body, not resolved as a view
+    - Blocking the servlet request thread with long synchronous calls instead of considering async processing
+    - Catching exceptions inside controllers and returning null, which hides failures from @RestControllerAdvice
+    - Registering interceptors that reject requests without writing a response body, producing an empty error
+  diagrams:
+    - title: DispatcherServlet request pipeline
+      description: How a request travels from the servlet container through handler mapping, interception, argument resolution and exception handling.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["HTTP request"] --> B["DispatcherServlet (Front Controller)"]
+          B --> C["HandlerMapping: find handler + interceptors"]
+          C --> D{"Handler found?"}
+          D -->|no| E["NoHandlerFoundException / 404"]
+          D -->|yes| F["HandlerInterceptor.preHandle"]
+          F --> G["HandlerAdapter: resolve arguments (@PathVariable, @RequestBody, ...)"]
+          G --> H["Controller method executes"]
+          H --> I["HandlerAdapter: convert return value (ResponseEntity, @ResponseBody)"]
+          I --> J["HandlerInterceptor.postHandle"]
+          J --> K["Response written"]
+          H -.->|throws| L["HandlerExceptionResolver / @RestControllerAdvice"]
+          G -.->|binding or validation error| L
+          L --> M["ErrorResponse or ProblemDetail"]
+          M --> K
+          K --> N["HandlerInterceptor.afterCompletion"]
+    - title: Sequence of a JSON GET request
+      description: Collaboration between DispatcherServlet, RequestMappingHandlerAdapter and HttpMessageConverters.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant C as Client
+          participant DS as DispatcherServlet
+          participant HM as RequestMappingHandlerMapping
+          participant HA as RequestMappingHandlerAdapter
+          participant CT as TopicController
+          participant MC as MappingJackson2HttpMessageConverter
+          C->>DS: GET /api/v1/topics/spring-ioc-container
+          DS->>HM: getHandler(request)
+          HM-->>DS: HandlerExecutionChain (controller method + interceptors)
+          DS->>HA: handle(request, response, handler)
+          HA->>CT: get("spring-ioc-container")
+          CT-->>HA: TopicDetailResponse
+          HA->>MC: write(response, returnValue)
+          MC-->>C: 200 application/json
+
+- title: REST Controllers and HTTP Semantics
+  slug: rest-controllers-and-http-semantics
+  difficulty: EASY
+  estimatedMinutes: 10
+  displayOrder: 2
+  shortExplanation: >-
+    REST models resources identified by URLs and manipulated with HTTP verbs that carry well-defined semantics.
+    In Spring, @RestController combines @Controller and @ResponseBody, and its shortcut annotations map the HTTP
+    method, path, content type and status code. ResponseEntity lets you control status, headers and body precisely.
+  keyConcepts:
+    - "@RestController = @Controller + @ResponseBody; every return value is serialized into the response body"
+    - GET must be safe and idempotent, PUT is idempotent replacement, POST creates, PATCH partially updates, DELETE removes
+    - Status codes carry meaning - 200, 201 Created, 204 No Content, 400 Bad Request, 404 Not Found, 409 Conflict, 422 semantic error
+    - "@RequestBody reads the body through an HttpMessageConverter; @PathVariable and @RequestParam read URL and query data"
+    - "Location header on 201 should point to the created resource; DTOs keep entities out of the API contract"
+    - Errors should follow one consistent JSON shape for every failure
+  importantAnnotations:
+    - "@RestController"
+    - "@GetMapping"
+    - "@PostMapping"
+    - "@PutMapping"
+    - "@PatchMapping"
+    - "@DeleteMapping"
+    - "@RequestBody"
+    - "@ResponseStatus"
+  codeExample: |-
+    @RestController
+    @RequestMapping("/api/v1/topics")
+    class TopicController {
+
+        private final TopicService service;
+
+        TopicController(TopicService service) {
+            this.service = service;
+        }
+
+        @GetMapping
+        List<TopicSummary> list(@RequestParam(required = false) String category) {
+            return service.list(category);
+        }
+
+        @PostMapping
+        ResponseEntity<TopicDetail> create(@Valid @RequestBody CreateTopicRequest request) {
+            TopicDetail created = service.create(request);
+            URI location = URI.create("/api/v1/topics/" + created.slug());
+            return ResponseEntity.created(location).body(created); // 201 + Location header
+        }
+
+        @DeleteMapping("/{slug}")
+        @ResponseStatus(HttpStatus.NO_CONTENT)
+        void delete(@PathVariable String slug) {
+            service.delete(slug);
+        }
+    }
+  commonMistakes:
+    - Using GET for state-changing operations and then breaking caches, crawlers and CSRF expectations
+    - Returning 200 with an error payload instead of a proper 4xx status, forcing clients to parse bodies to detect failure
+    - Using PATCH with a PUT body that overwrites omitted fields with null
+    - Exposing JPA entities directly so lazy-loading fails during serialization and internal fields leak
+  diagrams:
+    - title: REST resource and verb mapping
+      description: Typical mapping between URL patterns, HTTP methods and status codes for a topic resource.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          R["/api/v1/topics"] --> G["GET collection - 200 page of summaries"]
+          R --> P["POST /api/v1/topics - 201 Created + Location"]
+          R --> I["/api/v1/topics/{slug}"]
+          I --> G2["GET item - 200 detail or 404"]
+          I --> U["PUT item - 200 replaced or 404"]
+          I --> PA["PATCH item - 200 partially updated"]
+          I --> D["DELETE item - 204 No Content or 404"]
+          P --> V["Validation failure - 400 Bad Request"]
+          P --> C["Slug conflict - 409 Conflict"]
+
+- title: Request Validation with Bean Validation
+  slug: request-validation
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 3
+  shortExplanation: >-
+    Jakarta Bean Validation constraints describe valid values declaratively; Spring MVC triggers validation when
+    @Valid is placed on an @RequestBody or @ModelAttribute parameter. Violations become a MethodArgumentNotValidException
+    that can be turned into a 400 with field-level messages. Spring 6.1 also validates constraint annotations directly
+    on controller method parameters.
+  keyConcepts:
+    - Annotations like @NotBlank, @Size, @Min, @Email and @Pattern come from Jakarta Validation (Hibernate Validator provides the default implementation)
+    - "@Valid on @RequestBody triggers validation and binding errors into BindingResult or MethodArgumentNotValidException"
+    - Nested objects need @Valid on the field to cascade validation into them
+    - Groups with @Validated allow different rules for create and update; @Valid does not accept groups on method parameters
+    - Custom constraints combine @Constraint with a ConstraintValidator implementation
+    - Validation messages belong in the response contract - never return stack traces or raw exception text
+  importantAnnotations:
+    - "@Valid"
+    - "@Validated"
+    - "@NotNull"
+    - "@NotBlank"
+    - "@Size"
+    - "@Pattern"
+    - "@Email"
+    - "@Constraint"
+  codeExample: |-
+    public record CreateTopicRequest(
+            @NotBlank @Size(max = 120) String title,
+            @NotBlank @Pattern(regexp = "^[a-z0-9]+(-[a-z0-9]+)*$") String slug,
+            @NotNull Difficulty difficulty,
+            @Min(1) @Max(120) int estimatedMinutes,
+            @NotEmpty @Size(max = 10) List<@NotBlank String> keyConcepts) {
+    }
+
+    @RestController
+    @Validated
+    class TopicController {
+
+        @PostMapping("/api/v1/topics")
+        ResponseEntity<TopicDetail> create(@Valid @RequestBody CreateTopicRequest request) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(service.create(request));
+        }
+
+        @GetMapping("/api/v1/topics")
+        PageResponse<TopicSummary> list(@RequestParam @Min(0) int page,
+                                        @RequestParam @Min(1) @Max(50) int size) {
+            return service.list(page, size);
+        }
+    }
+  commonMistakes:
+    - Forgetting @Valid on the controller parameter and expecting constraints on the DTO to fire automatically
+    - Omitting @Valid on nested collection elements so child objects are never checked
+    - Using @Size on an int primitive; numeric ranges need @Min and @Max
+    - Treating validation as authorization - ownership and role checks still belong in the service or security layer
+  diagrams:
+    - title: Validation pipeline for a JSON request body
+      description: How @Valid on an @RequestBody parameter produces field errors and a 400 response.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["JSON request body"] --> B["HttpMessageConverter deserializes into record"]
+          B --> C{"@Valid present on parameter?"}
+          C -->|no| D["Controller method invoked with unvalidated object"]
+          C -->|yes| E["Validator runs constraints including cascaded @Valid fields"]
+          E --> F{"Violations?"}
+          F -->|no| G["Controller method invoked"]
+          F -->|yes| H["MethodArgumentNotValidException"]
+          H --> I["@RestControllerAdvice builds fieldErrors map"]
+          I --> J["400 Bad Request with per-field messages"]
+
+- title: Global Exception Handling and Problem Details
+  slug: global-exception-handling
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 4
+  shortExplanation: >-
+    @RestControllerAdvice centralizes error handling so controllers only express the happy path. Each
+    @ExceptionHandler maps a domain exception to a status code and a stable response body. Returning RFC 7807
+    ProblemDetail or your own ErrorResponse keeps errors consistent for every client, while generic exceptions must
+    be logged without leaking internals.
+  keyConcepts:
+    - "@RestControllerAdvice is @ControllerAdvice + @ResponseBody; handler methods use @ExceptionHandler and can be scoped with basePackages or assignableTypes"
+    - More specific exception handlers win over generic ones; ResponseEntityExceptionHandler already handles Spring MVC exceptions
+    - RFC 7807 ProblemDetail (application/problem+json) standardizes type, title, status, detail, instance and custom properties
+    - Map domain exceptions in one place - ResourceNotFoundException to 404, validation to 400, conflict to 409
+    - Log 5xx with stack traces, log 4xx at most at debug or warn; never expose SQL, stack traces or class names to clients
+    - Errors thrown inside filters or security run before the controller advice and need their own AuthenticationEntryPoint or AccessDeniedHandler
+  importantAnnotations:
+    - "@RestControllerAdvice"
+    - "@ExceptionHandler"
+    - "@ResponseStatus"
+    - "@ControllerAdvice"
+  codeExample: |-
+    @Slf4j
+    @RestControllerAdvice
+    public class GlobalExceptionHandler {
+
+        @ExceptionHandler(ResourceNotFoundException.class)
+        ProblemDetail handleNotFound(ResourceNotFoundException ex) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+            problem.setTitle("Resource not found");
+            problem.setProperty("timestamp", Instant.now());
+            return problem;
+        }
+
+        @ExceptionHandler(MethodArgumentNotValidException.class)
+        ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
+            Map<String, String> errors = new LinkedHashMap<>();
+            ex.getBindingResult().getFieldErrors()
+                    .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
+            problem.setProperty("errors", errors);
+            return problem;
+        }
+
+        @ExceptionHandler(Exception.class)
+        ProblemDetail handleUnexpected(Exception ex) {
+            log.error("Unhandled exception", ex); // full details stay in the logs
+            return ProblemDetail.forStatusAndDetail(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
+        }
+    }
+  commonMistakes:
+    - Catching Exception in every controller, producing inconsistent error bodies across endpoints
+    - Returning the exception message of unexpected failures, which leaks SQL, package names or secrets
+    - Expecting @RestControllerAdvice to catch exceptions thrown by servlet filters such as the JWT filter
+    - Defining overlapping @ExceptionHandler methods for exceptions in the same hierarchy and confusing precedence
+  diagrams:
+    - title: Exception resolution flow
+      description: How an exception thrown during handler execution is resolved into an HTTP error response.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Exception thrown in controller or service"] --> B["DispatcherServlet catches it"]
+          B --> C["HandlerExceptionResolver chain"]
+          C --> D["ExceptionHandlerExceptionResolver finds @ExceptionHandler"]
+          D --> E{"Matching method in @RestControllerAdvice?"}
+          E -->|yes| F["Build ProblemDetail or ErrorResponse"]
+          F --> G["HTTP response with 4xx or 5xx status"]
+          E -->|no| H["ResponseStatusExceptionResolver / DefaultHandlerExceptionResolver"]
+          H --> I["Fallback error response from container"]
+          G --> J["Client receives consistent error contract"]
+          subgraph Filters["Before DispatcherServlet - not covered by ControllerAdvice"]
+            K["JWT filter throws AuthenticationException"] --> L["AuthenticationEntryPoint returns 401"]
+          end
+
+- title: Declarative REST Clients and HTTP Interfaces
+  slug: declarative-rest-clients
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 5
+  shortExplanation: >-
+    Spring 6.1 / Boot 3.2 introduced RestClient, a fluent synchronous HTTP client that replaces RestTemplate.
+    Define it from the auto-configured RestClient.Builder so observability and message converters are inherited.
+    HTTP Interfaces (@HttpExchange) generate a client proxy from an annotated interface, similar to Feign but built
+    into Spring. Use WebClient when you need non-blocking reactive calls.
+  keyConcepts:
+    - RestClient is the modern fluent synchronous client; RestTemplate is in maintenance mode and WebClient is reactive
+    - Inject RestClient.Builder, configure base URL, default headers, timeouts and error handling, then build()
+    - retrieve().body(Type.class) applies default status handling and throws RestClientResponseException on 4xx and 5xx
+    - "@HttpExchange interfaces + @ImportHttpServices generate a typed client proxy without extra libraries"
+    - Always configure connect and read timeouts so remote slowness cannot exhaust your thread pool
+    - Test clients with MockRestServiceServer or WireMock instead of calling real services
+  importantAnnotations:
+    - "@HttpExchange"
+    - "@ImportHttpServices"
+    - "@GetExchange"
+    - "@PostExchange"
+    - "@RestClientTest"
+    - "@Service"
+  codeExample: |-
+    @Configuration
+    class ClientConfig {
+        @Bean
+        RestClient inventoryClient(RestClient.Builder builder) {
+            return builder
+                    .baseUrl("https://inventory.example.com")
+                    .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                    .requestFactory(new JdkClientHttpRequestFactory(
+                            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()))
+                    .build();
+        }
+    }
+
+    @HttpExchange("/stock")
+    interface InventoryClient {
+        @GetExchange("/{sku}")
+        StockLevel stockOf(@PathVariable String sku);
+    }
+
+    @Service
+    class OrderService {
+        private final InventoryClient inventory;
+
+        OrderService(InventoryClient inventory) {
+            this.inventory = inventory;
+        }
+
+        boolean canShip(String sku) {
+            return inventory.stockOf(sku).available() > 0;
+        }
+    }
+  commonMistakes:
+    - Creating new RestClient instances with RestClient.create() and losing Spring Boot observability and converters
+    - Omitting timeouts, so one slow downstream service blocks every worker thread
+    - Catching RestClientResponseException and retrying non-idempotent POST requests blindly
+    - Using blocking RestTemplate or RestClient inside a reactive WebFlux event loop thread
+  diagrams:
+    - title: RestClient request and error path
+      description: How a declarative or fluent client sends a request and handles responses or failures.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["Service calls InventoryClient.stockOf(sku)"] --> B["@HttpExchange proxy builds HTTP request"]
+          B --> C["RestClient with base URL, headers, timeouts"]
+          C --> D["Remote service"]
+          D --> E{"Status code"}
+          E -->|2xx| F["HttpMessageConverter decodes StockLevel"]
+          E -->|4xx or 5xx| G["RestClientResponseException"]
+          F --> H["Return result to caller"]
+          G --> I["onStatus handler or exception mapping in service"]
+
+- title: OpenAPI Documentation with springdoc
+  slug: openapi-documentation
+  difficulty: EASY
+  estimatedMinutes: 8
+  displayOrder: 6
+  shortExplanation: >-
+    springdoc-openapi inspects Spring MVC controllers at runtime to publish an OpenAPI 3 document at
+    /v3/api-docs and an interactive Swagger UI at /swagger-ui.html. Annotations add summaries, descriptions,
+    response codes and examples, while the generated schema comes from your DTOs and Bean Validation constraints.
+  keyConcepts:
+    - springdoc-openapi-starter-webmvc-ui exposes /v3/api-docs (JSON) and /swagger-ui.html (UI)
+    - "@Tag groups operations; @Operation and @Parameter document behavior, @ApiResponse documents status codes"
+    - DTO fields become schema properties, and Bean Validation annotations enrich the schema with constraints
+    - Configure metadata with an OpenApi bean (title, version, contact) and paths with application properties
+    - In production, restrict or disable documentation endpoints so internal APIs are not advertised publicly
+  importantAnnotations:
+    - "@Tag"
+    - "@Operation"
+    - "@Parameter"
+    - "@ApiResponse"
+    - "@Schema"
+    - "@Hidden"
+  codeExample: |-
+    @Configuration
+    class OpenApiConfig {
+        @Bean
+        OpenAPI springMasterOpenApi() {
+            return new OpenAPI().info(new Info()
+                    .title("SpringMaster API")
+                    .version("v1")
+                    .description("Revision platform for Spring developers"));
+        }
+    }
+
+    @RestController
+    @RequestMapping("/api/v1/topics")
+    @Tag(name = "Topics", description = "Revision topics and diagrams")
+    class TopicController {
+
+        @Operation(summary = "Get a revision sheet", description = "Returns sections, code example and Mermaid diagrams")
+        @ApiResponse(responseCode = "200", description = "Topic found")
+        @ApiResponse(responseCode = "404", description = "Topic slug does not exist")
+        @GetMapping("/{slug}")
+        TopicDetailResponse getBySlug(@Parameter(description = "URL-safe topic slug") @PathVariable String slug) {
+            return service.getBySlug(slug);
+        }
+    }
+  commonMistakes:
+    - Hand-writing an openapi.yaml that drifts from the code instead of generating it from controllers and DTOs
+    - Leaving Swagger UI enabled and unauthenticated in production
+    - Returning JPA entities from controllers, which makes springdoc recurse into lazy associations
+    - Documenting a 200 response for every endpoint and forgetting the error responses clients must handle
+  diagrams:
+    - title: How springdoc builds the API document
+      description: From controller metadata and DTO schemas to the OpenAPI JSON and Swagger UI.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["@RestController methods"] --> D["Springdoc scanner at startup or first request"]
+          B["DTO records and Bean Validation"] --> D
+          C["@Tag, @Operation, @ApiResponse"] --> D
+          D --> E["OpenAPI 3 model"]
+          E --> F["/v3/api-docs JSON"]
+          F --> G["/swagger-ui.html interactive docs"]
+          H["OpenApi bean: title, version, security schemes"] --> E

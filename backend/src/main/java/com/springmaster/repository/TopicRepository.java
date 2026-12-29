@@ -23,6 +23,8 @@ public interface TopicRepository extends JpaRepository<Topic, Long>, JpaSpecific
     @EntityGraph(attributePaths = "category")
     Optional<Topic> findWithCategoryById(Long id);
 
+    boolean existsBySlug(String slug);
+
     long countByCategoryId(Long categoryId);
 
     @Query("select t.category.id as categoryId, count(t) as total from Topic t group by t.category.id")

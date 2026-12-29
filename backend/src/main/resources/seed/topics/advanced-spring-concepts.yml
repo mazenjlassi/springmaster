@@ -1,0 +1,618 @@
+- title: AOP and Proxy Mechanics
+  slug: aop-and-proxies
+  difficulty: HARD
+  estimatedMinutes: 13
+  displayOrder: 1
+  shortExplanation: >-
+    Spring AOP weaves cross-cutting behavior - transactions, security, caching, async - by wrapping beans in proxies.
+    The proxy intercepts calls and runs advice around the target method. Because interception only happens when the
+    call passes through the proxy, self-invocation and final methods break the magic. AspectJ pointcut expressions
+    select join points; @Aspect classes define advice.
+  keyConcepts:
+    - Spring AOP is proxy-based at runtime - JDK dynamic proxy for interfaces or CGLIB subclassing; Spring Boot defaults to CGLIB proxyTargetClass=true
+    - A pointcut selects methods, advice runs around the join point - @Before, @After, @AfterReturning, @AfterThrowing, @Around
+    - "@Around advice controls execution - call pjp.proceed() to continue and return or modify the result"
+    - Self-invocation (this.method()) never crosses the proxy, so @Transactional and @Cacheable are skipped
+    - Final classes and methods cannot be proxied by CGLIB; private methods cannot be advised - aspect silently does nothing
+    - Aspect order is controlled by @Order; transaction advisor default order Ordered.LOWEST_PRECEDENCE, so security or custom aspects can run before it
+    - AspectJ mode (compile/load-time weaving) handles self-invocation but adds build complexity - prefer restructuring code instead
+  importantAnnotations:
+    - "@Aspect"
+    - "@Component"
+    - "@Around"
+    - "@Before"
+    - "@AfterReturning"
+    - "@AfterThrowing"
+    - "@Pointcut"
+    - "@Order"
+  codeExample: |-
+    @Aspect
+    @Component
+    @Order(1)
+    class RepositoryCallTimingAspect {
+
+        private static final Logger log = LoggerFactory.getLogger(RepositoryCallTimingAspect.class);
+
+        @Pointcut("execution(* com.springmaster.repository..*(..))")
+        void repositoryMethods() { }
+
+        @Around("repositoryMethods()")
+        Object logSlowCall(ProceedingJoinPoint pjp) throws Throwable {
+            long start = System.nanoTime();
+            try {
+                return pjp.proceed(); // invoke the actual target method
+            } finally {
+                long millis = (System.nanoTime() - start) / 1_000_000;
+                log.debug("{} took {} ms", pjp.getSignature().toShortString(), millis);
+            }
+        }
+    }
+
+    @Service
+    class TopicService {
+
+        public TopicDetailResponse getBySlug(String slug) {
+            // BUG: calling this.loadTopic(slug) here bypasses @Transactional and @Cacheable on loadTopic
+            return loadTopic(slug);
+        }
+
+        @Transactional(readOnly = true)
+        @Cacheable(cacheNames = "topics", key = "#slug")
+        public TopicDetailResponse loadTopic(String slug) {
+            return repository.findBySlug(slug).map(TopicDetailResponse::from).orElseThrow();
+        }
+    }
+
+    @Service
+    class TopicFacade { // fixed design - the proxy is crossed from another bean
+        private final TopicService topicService;
+
+        TopicFacade(TopicService topicService) {
+            this.topicService = topicService;
+        }
+
+        TopicDetailResponse detail(String slug) {
+            return topicService.loadTopic(slug); // proxy applies @Transactional and @Cacheable
+        }
+    }
+  commonMistakes:
+    - Calling an annotated method from another method of the same bean and expecting transactions, caching or security to apply
+    - Putting @Transactional or @Cacheable on private or final methods that proxies cannot intercept
+    - Writing broad pointcuts like execution(* *(..)) that advise every bean including infrastructure and slow down startup
+    - Logging method arguments containing passwords or tokens from an aspect, leaking sensitive data everywhere
+  diagrams:
+    - title: Proxy interception and self-invocation
+      description: Calls from other beans pass through the proxy; internal calls jump straight to the target.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          subgraph External["Call from another bean"]
+            A["TopicFacade"] --> P["Proxy: transaction + cache advice"]
+            P --> T1["TopicService target"]
+          end
+          subgraph Internal["Call from inside TopicService"]
+            T1 -->|this.loadTopic() bypasses proxy| T2["loadTopic runs without advice"]
+          end
+          P -.->|"@Around: pjp.proceed()"| T1
+          P --> C["No cache hit? proceed to target"]
+          C --> T1
+    - title: Advice chain around a method call
+      description: Ordered interceptors applied as a proxy chain.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant C as Caller
+          participant P as Proxy
+          participant A1 as @Order(1) Timing aspect
+          participant A2 as Transaction interceptor
+          participant T as Target bean
+          C->>P: service.create(request)
+          P->>A1: @Around
+          A1->>A2: proceed()
+          A2->>A2: begin transaction
+          A2->>T: create(request)
+          T-->>A2: result
+          A2->>A2: commit or rollback on exception
+          A2-->>A1: return result
+          A1-->>C: result (timing logged)
+
+- title: Transactions, Propagation and Rollback Rules
+  slug: transaction-propagation
+  difficulty: HARD
+  estimatedMinutes: 14
+  displayOrder: 2
+  shortExplanation: >-
+    @Transactional is an AOP advice that opens a transaction through the PlatformTransactionManager before a method
+    and commits or rolls back after it. Propagation defines what happens when a transactional method calls another
+    one. By default Spring rolls back on unchecked exceptions only, so checked exceptions need rollbackFor.
+  keyConcepts:
+    - "@Transactional on a public method of a Spring bean; proxy-based, so self-invocation bypasses it"
+    - REQUIRED (default) joins an existing transaction or starts one; REQUIRES_NEW suspends the outer transaction and commits independently
+    - NESTED uses a savepoint inside the outer transaction; SUPPORTS joins if present; NOT_SUPPORTED suspends; MANDATORY requires one; NEVER forbids one
+    - Rollback on RuntimeException and Error by default; checked exceptions commit unless rollbackFor is specified
+    - readOnly = true hints the JDBC driver and Hibernate (no dirty checking expectations), does not enforce read-only by itself
+    - A rollback marked on an inner REQUIRED method marks the whole transaction rollback-only; the outer commit then throws UnexpectedRollbackException
+    - For programmatic control use TransactionTemplate - useful when transaction boundaries must not be self-invoked
+  importantAnnotations:
+    - "@Transactional"
+    - "@EnableTransactionManagement"
+    - "@Modifying"
+    - "@Repository"
+  codeExample: |-
+    @Service
+    class RegistrationService {
+
+        private final UserRepository users;
+        private final MailSender mailSender;
+        private final AuditService auditService;
+
+        RegistrationService(UserRepository users, MailSender mailSender, AuditService auditService) {
+            this.users = users;
+            this.mailSender = mailSender;
+            this.auditService = auditService;
+        }
+
+        @Transactional(rollbackFor = Exception.class)         // checked exceptions roll back too
+        User register(String username, String rawPassword) throws DuplicateUsernameException {
+            if (users.existsByUsername(username)) {
+                throw new DuplicateUsernameException(username); // rolls back with default rules (runtime)
+            }
+            User saved = users.save(User.create(username, passwordEncoder.encode(rawPassword)));
+            auditService.record("USER_REGISTERED", saved.getId()); // joins the same transaction (REQUIRED)
+            return saved;
+        }
+
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        void auditInIndependentTransaction(String event, Long userId) {
+            // commits even if the caller's transaction later rolls back - use for logs that must survive
+        }
+
+        @Transactional(noRollbackFor = NotificationException.class)
+        User registerAndNotify(String username, String rawPassword) {
+            User user = users.save(User.create(username, rawPasswordEncoder.encode(rawPassword)));
+            mailSender.sendWelcome(user); // throws NotificationException -> committed anyway
+            return user;
+        }
+    }
+
+    // Programmatic transactions with TransactionTemplate
+    @Service
+    class BatchImportService {
+        private final TransactionTemplate transactionTemplate;
+
+        BatchImportService(PlatformTransactionManager transactionManager) {
+            this.transactionTemplate = new TransactionTemplate(transactionManager);
+        }
+
+        void importAll(List<TopicSeed> seeds) {
+            transactionTemplate.executeWithoutResult(status -> {
+                for (TopicSeed seed : seeds) {
+                    try {
+                        importOne(seed);
+                    } catch (InvalidSeedException ex) {
+                        status.setRollbackOnly(); // inspect and decide explicitly
+                    }
+                }
+            });
+        }
+    }
+  commonMistakes:
+    - Assuming checked exceptions roll back - add rollbackFor or throw runtime exceptions
+    - Catching an exception from a REQUIRED inner method after it marked the transaction rollback-only, then failing at commit with UnexpectedRollbackException
+    - Using REQUIRES_NEW for every helper and creating long-lived connection pool exhaustion while the outer transaction holds its connection
+    - Calling a @Transactional method from a @PostConstruct or the same bean, where no proxy intercepts the call
+  diagrams:
+    - title: Propagation behavior side by side
+      description: How REQUIRED, REQUIRES_NEW and NESTED interact with an outer transaction.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["Outer @Transactional method tx1 starts"] --> B{"Inner propagation"}
+          B -->|REQUIRED| C["Join tx1 - same commit or rollback"]
+          B -->|REQUIRES_NEW| D["Suspend tx1, start tx2"]
+          D --> E["tx2 commits or rolls back independently"]
+          E --> F["Resume tx1"]
+          B -->|NESTED| G["Create savepoint inside tx1"]
+          G --> H{"Inner fails?"}
+          H -->|yes| I["Rollback to savepoint - tx1 can continue"]
+          H -->|no| J["Release savepoint, tx1 commits all"]
+          C --> K["Inner throws runtime exception -> whole tx1 rollback-only"]
+    - title: Rollback decision for a transactional method
+      description: What the transaction interceptor checks when a method returns or throws.
+      diagramType: flowchart
+      displayOrder: 2
+      mermaidCode: |-
+        flowchart TD
+          A["@Transactional method returns or throws"] --> B{"Returned normally?"}
+          B -->|yes| C{"Rollback-only already marked?"}
+          C -->|no| D["Commit"]
+          C -->|yes| E["Throw UnexpectedRollbackException"]
+          B -->|no, exception thrown| F{"RuntimeException or Error?"}
+          F -->|yes| G["Rollback unless noRollbackFor matches"]
+          F -->|no, checked exception| H{"rollbackFor matches?"}
+          H -->|yes| G
+          H -->|no| I["Commit unless rollbackOn marks it rollback"]
+
+- title: Transaction Isolation and Locking
+  slug: transaction-isolation-and-locking
+  difficulty: HARD
+  estimatedMinutes: 12
+  displayOrder: 3
+  shortExplanation: >-
+    Isolation controls which concurrent changes a transaction can observe. Lower isolation allows more concurrency
+    but permits anomalies - dirty reads, non-repeatable reads, phantom reads and lost updates. Databases vary in
+    defaults (MySQL InnoDB REPEATABLE_READ, PostgreSQL READ_COMMITTED), so pick the level deliberately and use
+    optimistic @Version or pessimistic row locks to protect invariants.
+  keyConcepts:
+    - Dirty read - seeing uncommitted data; non-repeatable read - same row returns different values; phantom read - same range query returns new rows
+    - "@Transactional(isolation = Isolation.READ_COMMITTED) maps to the JDBC isolation level on the connection for the transaction"
+    - SERIALIZABLE prevents all anomalies at the cost of retries and blocking; MVCC engines like InnoDB and PostgreSQL rarely need it for simple cases
+    - Optimistic locking with @Version detects conflicting updates at flush and throws OptimisticLockException or ObjectOptimisticLockingFailureException
+    - Pessimistic locking uses SELECT ... FOR UPDATE via @Lock(LockModeType.PESSIMISTIC_WRITE) on repository methods
+    - Lost updates happen with read-modify-write across transactions - @Version or atomic UPDATE statements prevent them
+    - Locking large ranges from different orders causes deadlocks - keep transactions short and retry with backoff
+  importantAnnotations:
+    - "@Version"
+    - "@Lock"
+    - "@Transactional"
+    - "@QueryHints"
+  codeExample: |-
+    @Service
+    class EnrollmentService {
+
+        private final CourseRepository courses;
+        private final CompetitionRepository competitions;
+
+        // Optimistic locking - no database lock held, conflict detected on flush
+        @Transactional
+        void enrollOptimistic(Long courseId) {
+            Course course = courses.findById(courseId).orElseThrow();
+            course.setSeatsTaken(course.getSeatsTaken() + 1); // UPDATE ... WHERE id=? AND version=?
+        }
+
+        // Pessimistic write lock - serializes access to this row for the transaction
+        @Transactional(isolation = Isolation.READ_COMMITTED)
+        void enrollPessimistic(Long courseId) {
+            Course course = courses.findByIdForUpdate(courseId).orElseThrow();
+            if (course.getSeatsTaken() >= course.getCapacity()) {
+                throw new InvalidRequestException("Course is full");
+            }
+            course.setSeatsTaken(course.getSeatsTaken() + 1);
+        }
+    }
+
+    public interface CourseRepository extends JpaRepository<Course, Long> {
+
+        @Lock(LockModeType.PESSIMISTIC_WRITE)
+        @Query("select c from Course c where c.id = :id")
+        Optional<Course> findByIdForUpdate(@Param("id") Long id);
+    }
+
+    @Entity
+    class Course {
+        @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+        private Long id;
+
+        private int capacity;
+        private int seatsTaken;
+
+        @Version
+        private long version; // optimistic lock column, managed by Hibernate
+    }
+  commonMistakes:
+    - Assuming MySQL and PostgreSQL have the same default isolation level and getting different phantom behavior
+    - Holding pessimistic locks across remote calls, turning a short lock into a long timeout for everyone else
+    - Adding @Version to entities but never handling ObjectOptimisticLockingFailureException, so users see 500 errors
+    - Reading, modifying and saving in separate transactions and blaming the database for lost updates that @Version would catch
+  diagrams:
+    - title: Isolation levels and anomalies
+      description: Which anomalies each ANSI SQL isolation level permits.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          RU["READ_UNCOMMITTED - permits dirty, non-repeatable, phantom"] --> RC["READ_COMMITTED - prevents dirty read"]
+          RC --> RR["REPEATABLE_READ - also prevents non-repeatable read, InnoDB adds next-key locks"]
+          RR --> SER["SERIALIZABLE - also prevents phantoms, lowest concurrency"]
+          NOTE["MySQL InnoDB default: REPEATABLE_READ; PostgreSQL default: READ_COMMITTED"]
+    - title: Optimistic conflict detection
+      description: Two concurrent writers; the second update affects zero rows and is rejected.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant T1 as Transaction A
+          participant T2 as Transaction B
+          participant DB as MySQL
+          T1->>DB: SELECT * FROM courses WHERE id=7 -> version 3, seats 9
+          T2->>DB: SELECT * FROM courses WHERE id=7 -> version 3, seats 9
+          T1->>DB: UPDATE courses SET seats_taken=10, version=4 WHERE id=7 AND version=3
+          DB-->>T1: 1 row updated - commit
+          T2->>DB: UPDATE courses SET seats_taken=10, version=4 WHERE id=7 AND version=3
+          DB-->>T2: 0 rows updated
+          T2-->>T2: OptimisticLockException on flush
+          Note over T2: Retry by reloading fresh state
+
+- title: Spring Application Events
+  slug: spring-events
+  difficulty: MEDIUM
+  estimatedMinutes: 9
+  displayOrder: 4
+  shortExplanation: >-
+    ApplicationEventPublisher publishes events to @EventListener methods inside the same ApplicationContext,
+    decoupling the publisher from listeners. Synchronous listeners run in the publisher's thread; @Async makes them
+    non-blocking. @TransactionalEventListener binds delivery to the transaction phase - typically AFTER_COMMIT for
+    side effects like emails that must not fire when the transaction rolls back.
+  keyConcepts:
+    - Publish with applicationEventPublisher.publishEvent(new TopicCompletedEvent(topicId, userId)); listener parameter type selects the event
+    - Events are synchronous by default - listener exceptions propagate to the publisher and can roll back a transaction
+    - "@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT) runs only after commit; BEFORE_COMMIT, AFTER_ROLLBACK and AFTER_COMPLETION also exist"
+    - Events published outside a transaction are skipped by @TransactionalEventListener unless fallbackExecution = true
+    - Combine with @Async for slow side effects, but remember exceptions in async void listeners need an AsyncUncaughtExceptionHandler
+    - "@RecordApplicationEvents in tests captures published events; keep events small - ids and facts, not managed entities"
+  importantAnnotations:
+    - "@EventListener"
+    - "@TransactionalEventListener"
+    - "@Async"
+    - "@RecordApplicationEvents"
+  codeExample: |-
+    public record TopicCompletedEvent(Long topicId, Long userId, Instant completedAt) { }
+
+    @Service
+    class ProgressService {
+
+        private final ApplicationEventPublisher events;
+        private final TopicProgressRepository progressRepository;
+
+        @Transactional
+        void markCompleted(Long topicId, Long userId) {
+            TopicProgress progress = progressRepository.findByUserIdAndTopicId(userId, topicId)
+                    .orElseGet(() -> TopicProgress.start(userId, topicId));
+            progress.complete(Instant.now());
+            progressRepository.save(progress);
+
+            events.publishEvent(new TopicCompletedEvent(topicId, userId, progress.getCompletedAt()));
+            // Event is delivered to AFTER_COMMIT listeners only if this transaction commits
+            if (progress.getScore() == 100) {
+                throw new InvalidRequestException("simulate rollback"); // AFTER_COMMIT listener will NOT run
+            }
+        }
+    }
+
+    @Component
+    class CompletionListeners {
+
+        private final NotificationService notifications;
+        private final BadgeService badges;
+
+        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+        @Async
+        void onCompleted(TopicCompletedEvent event) {
+            badges.awardIfEligible(event.userId(), event.topicId()); // committed data is visible here
+        }
+
+        @EventListener
+        void audit(TopicCompletedEvent event) { // runs synchronously inside the transaction
+            log.info("Topic {} completed by user {}", event.topicId(), event.userId());
+        }
+    }
+  commonMistakes:
+    - Sending an email from a synchronous @EventListener before commit, so the email goes out even when the transaction rolls back
+    - Expecting @TransactionalEventListener to fire when publishing without an active transaction
+    - Catching listener exceptions and assuming the publisher's transaction is unaffected - synchronous listeners share the transaction
+    - Publishing events inside an entity @PreUpdate callback, where infrastructure is not reliably available
+  diagrams:
+    - title: Transaction-bound event delivery
+      description: When before-commit, after-commit and rollback listeners execute relative to the transaction.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["publishEvent(TopicCompletedEvent)"] --> B["@EventListener - synchronous, inside transaction"]
+          B --> C["@TransactionalEventListener BEFORE_COMMIT"]
+          C --> D{"Transaction commits?"}
+          D -->|yes| E["@TransactionalEventListener AFTER_COMMIT (optionally @Async)"]
+          D -->|no| F["@TransactionalEventListener AFTER_ROLLBACK"]
+          E --> G["@TransactionalEventListener AFTER_COMPLETION"]
+          F --> G
+          H["Event published with no active transaction"] --> I["@TransactionalEventListener skipped unless fallbackExecution=true"]
+
+- title: Spring Cache Abstraction
+  slug: spring-caching-abstraction
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 5
+  shortExplanation: >-
+    Spring's cache abstraction applies caching declaratively through @Cacheable, @CachePut and @CacheEvict on beans.
+    The CacheManager decides where data lives - a ConcurrentMap by default, Caffeine for local caches, Redis for
+    shared caches. Like transactions, caching is proxy-based and keyed with SpEL or a KeyGenerator.
+  keyConcepts:
+    - "@EnableCaching activates caching auto-configuration; simply declaring @Cacheable without it silently does nothing"
+    - "@Cacheable(cacheNames = \"topics\", key = \"#slug\") returns a cached value on hit and stores the method result on miss, skipping the method entirely"
+    - "@CachePut always runs the method and updates the cache; @CacheEvict removes entries, cache-wide with allEntries = true"
+    - Default key is SimpleKey from parameters; use key = "#p0", "#slug" or a custom KeyGenerator for composite keys
+    - condition evaluates before invocation, unless evaluates on the result to skip caching
+    - Default CacheManager is ConcurrentMapCacheManager without TTL or size limits - use Caffeine for local TTL or Redis for distributed invalidation
+    - Self-invocation bypasses the cache proxy, and returning mutable entities from a cache lets callers corrupt cached state
+  importantAnnotations:
+    - "@EnableCaching"
+    - "@Cacheable"
+    - "@CachePut"
+    - "@CacheEvict"
+    - "@Caching"
+    - "@CacheConfig"
+  codeExample: |-
+    @Configuration
+    @EnableCaching
+    class CachingConfig {
+        @Bean
+        CacheManager cacheManager() {
+            CaffeineCacheManager manager = new CaffeineCacheManager("topics", "diagramCatalog", "categories");
+            manager.setCaffeine(Caffeine.newBuilder()
+                    .maximumSize(500)
+                    .expireAfterWrite(Duration.ofMinutes(10)));
+            return manager;
+        }
+    }
+
+    @Service
+    class TopicCatalogService {
+
+        private final TopicRepository topics;
+        private final TopicMapper mapper;
+
+        @Cacheable(cacheNames = "topics", key = "#slug", unless = "#result == null")
+        public TopicDetailResponse getBySlug(String slug) {
+            return topics.findBySlug(slug).map(mapper::toDetail)
+                    .orElseThrow(() -> new ResourceNotFoundException("Topic", slug));
+        }
+
+        @CachePut(cacheNames = "topics", key = "#result.slug()")
+        @Transactional
+        public TopicDetailResponse update(String slug, UpdateTopicRequest request) {
+            Topic topic = topics.findBySlug(slug).orElseThrow();
+            topic.apply(request);
+            return mapper.toDetail(topic);
+        }
+
+        @CacheEvict(cacheNames = {"topics", "diagramCatalog"}, key = "#slug")
+        @Transactional
+        public void delete(String slug) {
+            topics.deleteBySlug(slug);
+        }
+
+        @CacheEvict(cacheNames = "topics", allEntries = true)
+        public void evictAllTopics() { } // called by the admin bulk import flow
+    }
+  commonMistakes:
+    - Expecting @Cacheable to work on calls inside the same bean - the proxy is bypassed
+    - Using the default ConcurrentMap cache in production and leaking memory without TTL or size limits
+    - Caching JPA entities instead of DTOs and then serializing or mutating shared cached state
+    - Not evicting related caches - updating a topic leaves the category's diagram catalog stale
+  diagrams:
+    - title: Cache-aside read and write flow
+      description: How @Cacheable, @CachePut and @CacheEvict interact with the cache and the database.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart TD
+          A["getBySlug(slug) through cache proxy"] --> B{"Key in cache region topics?"}
+          B -->|hit| C["Return cached TopicDetailResponse - method not invoked"]
+          B -->|miss| D["Invoke method: repository query + mapping"]
+          D --> E["Store result with TTL in Caffeine or Redis"]
+          E --> F["Return value"]
+          G["update(slug) through @CachePut"] --> H["Run method, update database"]
+          H --> I["Overwrite cache entry with new result"]
+          J["delete(slug) through @CacheEvict"] --> K["Delete database row"]
+          K --> L["Remove cache entry, allEntries=true removes whole region"]
+
+- title: Async Execution and Scheduling
+  slug: async-and-scheduling
+  difficulty: MEDIUM
+  estimatedMinutes: 10
+  displayOrder: 6
+  shortExplanation: >-
+    @EnableAsync lets @Async methods run on a TaskExecutor instead of the caller thread, and @EnableScheduling runs
+    @Scheduled methods on the scheduler thread. Both rely on proxies, default to a single-threaded executor or
+    scheduler unless configured, and do not propagate the SecurityContext automatically. Configure explicit thread
+    pools and handle failures.
+  keyConcepts:
+    - "@Async on a public method of another bean submits it to a TaskExecutor; calling it from the same class bypasses the proxy"
+    - Default executor for @Async is the application TaskExecutor (SimpleAsyncTaskExecutor unless a TaskExecutor bean exists in Boot 3.2+ auto-config), configure a ThreadPoolTaskExecutor with core, max, queue and thread name
+    - Return CompletableFuture for results; void methods route uncaught exceptions to AsyncUncaughtExceptionHandler
+    - SecurityContext is thread-local and not inherited by async threads - wrap executor with DelegatingSecurityContextAsyncTaskExecutor
+    - "@EnableScheduling plus @Scheduled(fixedRate, fixedDelay, cron) with zone and initialDelay; tasks run on the scheduler thread pool"
+    - In multi-instance deployments @Scheduled runs on every instance - use ShedLock or a scheduler service to run once
+  importantAnnotations:
+    - "@EnableAsync"
+    - "@Async"
+    - "@EnableScheduling"
+    - "@Scheduled"
+    - "@Bean"
+    - "@Configuration"
+  codeExample: |-
+    @Configuration
+    @EnableAsync
+    @EnableScheduling
+    class AsyncConfig implements AsyncConfigurer {
+
+        @Bean
+        ThreadPoolTaskExecutor taskExecutor() {
+            ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+            executor.setCorePoolSize(4);
+            executor.setMaxPoolSize(8);
+            executor.setQueueCapacity(200);
+            executor.setThreadNamePrefix("springmaster-async-");
+            executor.initialize();
+            return executor;
+        }
+
+        @Override
+        public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
+            return (ex, method, params) -> log.error("Async method {} failed", method.getName(), ex);
+        }
+    }
+
+    @Service
+    class ReportService {
+
+        @Async
+        public CompletableFuture<byte[]> exportProgressCsv(Long userId) {
+            byte[] csv = buildCsv(userId);
+            return CompletableFuture.completedFuture(csv); // executes on springmaster-async-* thread
+        }
+
+        @Async
+        public void sendWelcomeEmail(String username) {
+            mailSender.send(username); // void: exceptions go to AsyncUncaughtExceptionHandler
+        }
+    }
+
+    @Component
+    class CleanupJobs {
+
+        @Scheduled(cron = "0 0 3 * * *", zone = "UTC") // every day at 03:00 UTC
+        public void deleteExpiredRefreshTokens() {
+            refreshTokenService.deleteExpired(Instant.now());
+        }
+
+        @Scheduled(fixedDelay = 60_000, initialDelay = 10_000) // 60s after the previous run finishes
+        public void refreshCaches() {
+            topicCatalogService.evictAllTopics();
+        }
+    }
+  commonMistakes:
+    - Assuming @Async makes a method faster while it holds a shared EntityManager or JPA transaction from the caller thread
+    - Creating an unbounded queue or default SimpleAsyncTaskExecutor, spawning unlimited threads under load
+    - Expecting SecurityContextHolder and request-scoped beans to work inside @Async threads without propagation
+    - Deploying multiple instances with @Scheduled and sending duplicate nightly emails
+  diagrams:
+    - title: Async method and scheduled job execution
+      description: How calls are handed to thread pools and where context propagation is needed.
+      diagramType: flowchart
+      displayOrder: 1
+      mermaidCode: |-
+        flowchart LR
+          A["Controller thread"] --> B["Proxy for @Async bean"]
+          B -->|submit task| C["ThreadPoolTaskExecutor: springmaster-async-*"]
+          C --> D["Method body runs asynchronously"]
+          D --> E["CompletableFuture completed or AsyncUncaughtExceptionHandler"]
+          F["Scheduler thread"] -->|cron 0 0 3 * * *| G["@Scheduled deleteExpiredRefreshTokens"]
+          G --> H["Repository transaction"]
+          NOTE["SecurityContextHolder is ThreadLocal - wrap executor with DelegatingSecurityContextAsyncTaskExecutor if needed"]
+    - title: fixedRate versus fixedDelay
+      description: Timing difference between @Scheduled options.
+      diagramType: sequence
+      displayOrder: 2
+      mermaidCode: |-
+        sequenceDiagram
+          participant S as Scheduler
+          participant J as Job
+          S->>J: fixedRate run 1 at t=0
+          J-->>S: finishes at t=3s
+          S->>J: fixedRate run 2 at t=10s (if not overlapping)
+          J-->>S: finishes at t=14s
+          Note over S,J: fixedDelay waits 10s after completion -> next run at t=24s
