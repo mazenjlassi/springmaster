@@ -1,0 +1,921 @@
+- topicSlug: spring-ioc-container
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What does an ApplicationContext provide beyond the basic BeanFactory contract?
+  explanation: >-
+    ApplicationContext extends BeanFactory with application-level services: published events, internationalization
+    messages, unified resource loading and eager initialization of singleton beans. BeanFactory only handles bean
+    instantiation and wiring.
+  options:
+    - key: A
+      text: >-
+        Enterprise integration patterns, message channels and a transaction manager
+      correct: false
+      explanation: Those belong to Spring Integration and Spring TX, not to the ApplicationContext contract itself.
+    - key: B
+      text: >-
+        Application events, internationalization, resource loading and eager singleton initialization
+      correct: true
+      explanation: Those services are the additions ApplicationContext makes on top of BeanFactory.
+    - key: C
+      text: >-
+        Automatic REST endpoint generation from repositories
+      correct: false
+      explanation: Spring Data REST adds that separately; it is not part of ApplicationContext.
+    - key: D
+      text: >-
+        Servlet container startup and HTTP socket management
+      correct: false
+      explanation: An embedded server is a Spring Boot concern and is not part of the ApplicationContext contract.
+
+- topicSlug: spring-ioc-container
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    By default, singleton beans are instantiated eagerly when the ApplicationContext starts, which makes wiring
+    problems fail fast.
+  explanation: >-
+    The container pre-instantiates non-lazy singletons during refresh. A missing dependency or invalid configuration
+    therefore surfaces at startup instead of on the first request. @Lazy defers creation.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Eager singleton instantiation is the default and gives fail-fast feedback at startup.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Singletons are eager unless explicitly marked with @Lazy.
+
+- topicSlug: spring-ioc-container
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Why is calling applicationContext.getBean() inside application code usually considered a service-locator
+    anti-pattern?
+  explanation: >-
+    Pulling dependencies from the container hides a class's collaborators, couples code to the container API and
+    makes unit testing awkward. Injecting dependencies through the constructor keeps dependencies explicit.
+  options:
+    - key: A
+      text: >-
+        It bypasses dependency injection, hides collaborators and makes the class harder to test in isolation
+      correct: true
+      explanation: Explicit dependency injection keeps wiring visible and testable without starting a context.
+    - key: B
+      text: >-
+        It throws an exception whenever the bean is a singleton
+      correct: false
+      explanation: getBean() works fine for singletons; the problem is design coupling, not runtime failure.
+    - key: C
+      text: >-
+        It prevents the container from publishing application events
+      correct: false
+      explanation: Event publishing is unaffected by how a bean is obtained.
+    - key: D
+      text: >-
+        It creates a new ApplicationContext on every call
+      correct: false
+      explanation: getBean() resolves from the existing context; it does not create a new one.
+
+- topicSlug: spring-ioc-container
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which of the following are responsibilities of the Spring IoC container? Select all that apply.
+  explanation: >-
+    The container creates bean instances, resolves and injects dependencies, applies bean post-processors and manages
+    scopes and lifecycle callbacks. It does not compile bytecode or implement JVM garbage collection.
+  options:
+    - key: A
+      text: Instantiating beans according to bean definitions
+      correct: true
+      explanation: Bean creation from definitions is the container's core job.
+    - key: B
+      text: Resolving constructor or setter dependencies between beans
+      correct: true
+      explanation: Dependency resolution and wiring happen inside the container.
+    - key: C
+      text: Managing bean scopes and lifecycle callbacks
+      correct: true
+      explanation: Scopes and @PostConstruct/@PreDestroy callbacks are managed by the container.
+    - key: D
+      text: Transforming Java bytecode into native machine code
+      correct: false
+      explanation: That is a JIT/compiler concern, unrelated to IoC.
+    - key: E
+      text: Running the garbage collector for unreachable beans
+      correct: false
+      explanation: Garbage collection belongs to the JVM, not to Spring.
+
+- topicSlug: spring-ioc-container
+  type: FIND_BUG
+  difficulty: EASY
+  statement: >-
+    A developer wants NotificationService to use a container-managed MailClient, but constructs it with new.
+    What is the main problem with this code?
+  codeSnippet: |-
+    @Service
+    public class NotificationService {
+        private final MailClient mailClient = new MailClient();
+
+        public void notifyUser(String email, String body) {
+            mailClient.send(email, body);
+        }
+    }
+  explanation: >-
+    Direct instantiation bypasses the IoC container. Any configuration, interceptor or test double configured for the
+    MailClient bean is ignored, and the class cannot be tested without a real MailClient. Inject it via constructor.
+  options:
+    - key: A
+      text: >-
+        The container-managed MailClient configuration and test doubles are bypassed because the service creates its own instance
+      correct: true
+      explanation: Using new ignores the bean definition, so injection, proxies and test doubles never apply.
+    - key: B
+      text: >-
+        Spring throws a BeanCreationException because classes annotated with @Service may not use new
+      correct: false
+      explanation: Spring does not inspect method bodies; the code runs, it is simply poorly wired.
+    - key: C
+      text: >-
+        MailClient becomes a prototype bean automatically
+      correct: false
+      explanation: Manually calling new has no effect on Spring bean scopes.
+    - key: D
+      text: >-
+        NotificationService will not be detected as a component
+      correct: false
+      explanation: The @Service annotation still makes NotificationService a bean; only its dependency is unmanaged.
+
+- topicSlug: spring-ioc-container
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which three annotations are meta-annotated on @SpringBootApplication?
+  explanation: >-
+    @SpringBootApplication is a convenience annotation combining @SpringBootConfiguration (a specialized
+    @Configuration), @EnableAutoConfiguration and @ComponentScan.
+  options:
+    - key: A
+      text: "@SpringBootConfiguration, @EnableAutoConfiguration and @ComponentScan"
+      correct: true
+      explanation: Those three annotations make up @SpringBootApplication.
+    - key: B
+      text: "@Configuration, @EnableWebMvc and @ComponentScan"
+      correct: false
+      explanation: "@EnableWebMvc switches off Spring Boot's MVC auto-configuration and is not part of the composite annotation."
+    - key: C
+      text: "@SpringBootConfiguration, @EnableTransactionManagement and @EnableCaching"
+      correct: false
+      explanation: Transaction and caching support are separate opt-in features auto-configured when appropriate.
+    - key: D
+      text: "@ComponentScan, @EnableJpaRepositories and @EnableAsync"
+      correct: false
+      explanation: Repository scanning and async support are not part of @SpringBootApplication.
+
+- topicSlug: dependency-injection
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Why is constructor injection generally preferred over field injection?
+  explanation: >-
+    Constructor injection makes dependencies mandatory and explicit, allows final fields, keeps classes usable
+    without a Spring context in unit tests and surfaces circular dependencies at startup rather than hiding them.
+  options:
+    - key: A
+      text: >-
+        It supports final fields, makes dependencies explicit and allows plain unit tests without reflection
+      correct: true
+      explanation: All three benefits follow from passing dependencies through the constructor.
+    - key: B
+      text: >-
+        It lets Spring create the object without calling a constructor
+      correct: false
+      explanation: Spring always invokes a constructor; constructor injection relies on it.
+    - key: C
+      text: >-
+        It allows the dependency to be replaced after construction through reflection
+      correct: false
+      explanation: That describes field injection, which is the less desirable alternative.
+    - key: D
+      text: >-
+        It automatically makes every dependency a prototype bean
+      correct: false
+      explanation: Injection style has no effect on bean scopes.
+
+- topicSlug: dependency-injection
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    A class with a single constructor does not need @Autowired on that constructor for Spring to use it for injection.
+  explanation: >-
+    Since Spring 4.3, a single constructor is used implicitly for dependency injection, even without @Autowired.
+    The annotation is only required when a class has multiple constructors and one should be selected.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Spring automatically uses the sole constructor of a bean class.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: "@Autowired is optional for a single constructor."
+
+- topicSlug: dependency-injection
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about @Primary and @Qualifier are correct? Select all that apply.
+  explanation: >-
+    @Primary marks a default candidate when several beans match a type. @Qualifier narrows the choice by bean name
+    or custom qualifier value. A matching @Qualifier takes precedence over @Primary, and both can coexist in one context.
+  options:
+    - key: A
+      text: "@Primary marks the default candidate when multiple beans of the same type exist"
+      correct: true
+      explanation: It resolves ambiguity without naming the bean at every injection point.
+    - key: B
+      text: "A @Qualifier on the injection point takes precedence over a @Primary candidate"
+      correct: true
+      explanation: Qualifier matching is more specific than the primary fallback.
+    - key: C
+      text: "@Qualifier(\"fast\") matches a bean whose name or qualifier is fast"
+      correct: true
+      explanation: Qualifiers match by bean name or a custom @Qualifier annotation value.
+    - key: D
+      text: "@Primary can only be used on @Bean methods, never on @Component classes"
+      correct: false
+      explanation: "@Primary can be placed on @Bean methods, @Component classes and their scanned declarations."
+    - key: E
+      text: "Using @Qualifier disables @Primary globally"
+      correct: false
+      explanation: "@Primary remains useful at other injection points that do not specify a qualifier."
+
+- topicSlug: dependency-injection
+  type: FIND_BUG
+  difficulty: EASY
+  statement: >-
+    This service is expected to use the Spring-managed MailClient bean. What is wrong with the dependency wiring?
+  codeSnippet: |-
+    @Service
+    public class NotificationService {
+        private final MailClient mailClient;
+
+        public NotificationService() {
+            this.mailClient = new MailClient();
+        }
+    }
+  explanation: >-
+    The constructor creates a MailClient directly instead of accepting it as a parameter. Spring cannot inject the
+    managed bean, so the instance is not proxied, configured or mocked in tests. Declare MailClient as a constructor
+    parameter and let Spring pass the bean.
+  options:
+    - key: A
+      text: >-
+        The constructor should accept MailClient as a parameter instead of calling new
+      correct: true
+      explanation: Constructor injection lets the container provide the configured MailClient bean.
+    - key: B
+      text: >-
+        @Service cannot be placed on a class with a constructor
+      correct: false
+      explanation: Component classes can have any constructor.
+    - key: C
+      text: >-
+        MailClient must be annotated with @Primary
+      correct: false
+      explanation: No ambiguity exists because no MailClient bean is injected at all.
+    - key: D
+      text: >-
+        The field must be non-final so Spring can set it
+      correct: false
+      explanation: Final fields are fine with constructor injection.
+
+- topicSlug: dependency-injection
+  type: CODE_OUTPUT
+  difficulty: EASY
+  statement: >-
+    The property app.greeting is not defined in any property source. What does greeter.greet() return?
+  codeSnippet: |-
+    @Component
+    public class Greeter {
+        private final String name;
+
+        public Greeter(@Value("${app.greeting:Hello}") String name) {
+            this.name = name;
+        }
+
+        public String greet() {
+            return name + "!";
+        }
+    }
+  explanation: >-
+    In @Value, the part after the colon is a default value used when the property cannot be resolved. Since
+    app.greeting is absent, the constructor receives Hello and greet() returns Hello!.
+  options:
+    - key: A
+      text: "Hello!"
+      correct: true
+      explanation: "Hello is the inline default supplied after the colon."
+    - key: B
+      text: "null!"
+      correct: false
+      explanation: The default prevents null or placeholder resolution failure.
+    - key: C
+      text: "An exception is thrown at startup because app.greeting is missing"
+      correct: false
+      explanation: Placeholders with a default value do not fail when the property is missing.
+    - key: D
+      text: "${app.greeting}!"
+      correct: false
+      explanation: "@Value resolves the placeholder; it never injects the literal expression."
+
+- topicSlug: dependency-injection
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    Two beans implement PaymentProcessor: CardProcessor and WalletProcessor. A checkout service declares
+    List<PaymentProcessor> processors. What will Spring inject?
+  explanation: >-
+    Injecting a collection of a bean type gives you every matching bean in the context. The order follows @Order or
+    Ordered on the beans, and an empty list is injected if none exist. Use @Qualifier or Map<String, PaymentProcessor>
+    when you need a specific one by name.
+  options:
+    - key: A
+      text: >-
+        A list containing both CardProcessor and WalletProcessor, ordered by @Order/Ordered where declared
+      correct: true
+      explanation: Collection injection collects all matching beans and respects ordering metadata.
+    - key: B
+      text: >-
+        Only the @Primary bean, because ambiguity resolution applies to collections too
+      correct: false
+      explanation: "@Primary resolves single-value injection points, not collection injection."
+    - key: C
+      text: >-
+        A startup failure because two beans match PaymentProcessor
+      correct: false
+      explanation: Multiple matches are valid for collection injection points.
+    - key: D
+      text: >-
+        An empty list; collections cannot be injected by type
+      correct: false
+      explanation: Spring explicitly supports injecting arrays, lists and maps of beans.
+
+- topicSlug: bean-lifecycle
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    When is a @PostConstruct method invoked on a Spring bean?
+  explanation: >-
+    @PostConstruct runs after dependency injection has completed and before the bean is handed to other beans. It
+    is the standard place for initialization that depends on injected collaborators.
+  options:
+    - key: A
+      text: >-
+        After dependencies are injected and before the bean is used by other beans
+      correct: true
+      explanation: That timing makes injected fields safe to use inside the method.
+    - key: B
+      text: >-
+        Before the constructor runs so fields can be initialized first
+      correct: false
+      explanation: Constructor invocation necessarily precedes dependency injection.
+    - key: C
+      text: >-
+        Every time a method on the bean is called
+      correct: false
+      explanation: It runs once per bean instance during initialization.
+    - key: D
+      text: >-
+        Only when the ApplicationContext is closed
+      correct: false
+      explanation: Shutdown callbacks are @PreDestroy and DisposableBean, not @PostConstruct.
+
+- topicSlug: bean-lifecycle
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    Spring does not invoke @PreDestroy destruction callbacks for prototype-scoped beans.
+  explanation: >-
+    The container creates prototype instances but does not keep references to them, so it cannot drive their
+    destruction. The client is responsible for releasing resources held by prototype beans.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Prototype destruction is outside container management.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Only singleton (and other tracked scope) beans receive automatic destruction callbacks.
+
+- topicSlug: bean-lifecycle
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which pair of annotations is the modern replacement for implementing InitializingBean and DisposableBean?
+  explanation: >-
+    @PostConstruct and @PreDestroy are Jakarta annotations supported by Spring for initialization and destruction
+    callbacks. They keep the bean class free of Spring-specific interfaces.
+  options:
+    - key: A
+      text: "@PostConstruct and @PreDestroy"
+      correct: true
+      explanation: These are the standard lifecycle callback annotations.
+    - key: B
+      text: "@BeforeAll and @AfterAll"
+      correct: false
+      explanation: Those are JUnit 5 lifecycle annotations for test classes.
+    - key: C
+      text: "@Created and @Destroyed"
+      correct: false
+      explanation: No such Spring lifecycle annotations exist.
+    - key: D
+      text: "@Bean and @Scope"
+      correct: false
+      explanation: They declare and configure beans; they are not lifecycle callbacks.
+
+- topicSlug: bean-lifecycle
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about prototype-scoped beans are true? Select all that apply.
+  explanation: >-
+    A prototype bean is created on every lookup or injection into another bean. Spring does not call its destruction
+    callbacks. When injected into a singleton, the singleton keeps the single prototype instance it received at
+    creation time.
+  options:
+    - key: A
+      text: >-
+        A new instance is created each time the bean is requested or injected
+      correct: true
+      explanation: Prototype scope means per-request creation by the container.
+    - key: B
+      text: >-
+        Spring does not call @PreDestroy methods on prototype instances
+      correct: true
+      explanation: The container does not retain references to prototype beans.
+    - key: C
+      text: >-
+        A singleton injected with a prototype keeps that same instance for its whole lifetime
+      correct: true
+      explanation: Injection happens once when the singleton is created.
+    - key: D
+      text: >-
+        Prototype beans are eagerly created when the context starts
+      correct: false
+      explanation: Prototypes are created on demand, not at startup.
+    - key: E
+      text: >-
+        @Autowired on a prototype field creates a new instance on every method call
+      correct: false
+      explanation: Dependencies are injected once; to get fresh instances on demand inject ObjectProvider or ApplicationContext.
+
+- topicSlug: bean-lifecycle
+  type: CODE_OUTPUT
+  difficulty: HARD
+  statement: >-
+    What is printed when the application context starts and then closes?
+  codeSnippet: |-
+    @Configuration
+    class LifecycleConfig {
+        @Bean(initMethod = "init", destroyMethod = "destroy")
+        LifecycleBean lifecycleBean() {
+            return new LifecycleBean();
+        }
+    }
+
+    class LifecycleBean implements InitializingBean, DisposableBean {
+        @PostConstruct
+        void postConstruct() { System.out.println("postConstruct"); }
+
+        @Override
+        public void afterPropertiesSet() { System.out.println("afterPropertiesSet"); }
+
+        void init() { System.out.println("init"); }
+
+        @PreDestroy
+        void preDestroy() { System.out.println("preDestroy"); }
+
+        @Override
+        public void destroy() { System.out.println("destroy"); }
+    }
+  explanation: >-
+    Spring runs initialization in a fixed order: @PostConstruct, then afterPropertiesSet() from InitializingBean,
+    then a custom initMethod. Destruction happens in reverse order: @PreDestroy, then DisposableBean.destroy(), then a
+    custom destroyMethod.
+  options:
+    - key: A
+      text: >-
+        postConstruct, afterPropertiesSet, init, preDestroy, destroy
+      correct: true
+      explanation: That is the documented initialization and reverse destruction order.
+    - key: B
+      text: >-
+        afterPropertiesSet, postConstruct, init, destroy, preDestroy
+      correct: false
+      explanation: "@PostConstruct runs before afterPropertiesSet and @PreDestroy before destroy()."
+    - key: C
+      text: >-
+        init, postConstruct, afterPropertiesSet, destroy, preDestroy
+      correct: false
+      explanation: A custom initMethod runs last during initialization, not first.
+    - key: D
+      text: >-
+        postConstruct, init, afterPropertiesSet, preDestroy, destroy
+      correct: false
+      explanation: The custom init method runs after afterPropertiesSet, not between it and @PostConstruct.
+
+- topicSlug: bean-lifecycle
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A singleton service injects a prototype bean with @Autowired ExpensiveClient client. The service handles many
+    requests over time and every request reuses the same client instance. Why?
+  explanation: >-
+    Injection into the singleton happens once, when the singleton is created. The prototype bean is created fresh
+    for that single injection point, but the singleton keeps that one instance forever. Inject ObjectProvider<ExpensiveClient>
+    or use scoped proxies if a new instance is needed per request.
+  options:
+    - key: A
+      text: >-
+        The singleton received one prototype instance at creation time and keeps it; use ObjectProvider or a scoped proxy for per-use instances
+      correct: true
+      explanation: Injection assigns a single instance; lazy lookup through a provider solves the problem.
+    - key: B
+      text: >-
+        Prototype scope only applies to @Controller beans
+      correct: false
+      explanation: Prototype scope applies to any bean definition.
+    - key: C
+      text: >-
+        Spring silently converted the prototype bean to singleton scope
+      correct: false
+      explanation: The prototype bean itself is recreated on lookup; only the singleton's captured reference is reused.
+    - key: D
+      text: >-
+        The singleton must be marked @Lazy for prototype injection to work
+      correct: false
+      explanation: "@Lazy on the singleton changes when the singleton is created, not when its dependencies are resolved."
+
+- topicSlug: auto-configuration
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which property can exclude a specific Spring Boot auto-configuration class without changing Java code?
+  explanation: >-
+    spring.autoconfigure.exclude accepts a comma-separated list of auto-configuration class names to disable. The
+    annotations @EnableAutoConfiguration(exclude = ...) or @SpringBootApplication(exclude = ...) do the same in code.
+  options:
+    - key: A
+      text: "spring.autoconfigure.exclude"
+      correct: true
+      explanation: This property excludes listed auto-configuration classes at startup.
+    - key: B
+      text: "spring.config.exclude"
+      correct: false
+      explanation: No such property exists; spring.config.* controls config data loading.
+    - key: C
+      text: "spring.boot.disable"
+      correct: false
+      explanation: This is not a Spring Boot property.
+    - key: D
+      text: "spring.autoconfigure.ignore"
+      correct: false
+      explanation: The correct name is spring.autoconfigure.exclude.
+
+- topicSlug: auto-configuration
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    Auto-configuration classes back off when the application already defines its own bean of the same type, because
+    many auto-configurations are guarded by @ConditionalOnMissingBean.
+  explanation: >-
+    That conditional lets user configuration win. For example, defining a DataSource bean prevents Boot's default
+    DataSource auto-configuration from creating another one.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: "@ConditionalOnMissingBean is the key condition behind this back-off behavior."
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Auto-configurations are designed to yield to user-defined beans.
+
+- topicSlug: auto-configuration
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    In Spring Boot 3, where are auto-configuration classes registered so that @EnableAutoConfiguration discovers them?
+  explanation: >-
+    Boot 3 loads candidates from META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports.
+    The older spring.factories key for EnableAutoConfiguration is no longer used for auto-configuration registration.
+  options:
+    - key: A
+      text: "META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"
+      correct: true
+      explanation: That imports file is the Boot 3 auto-configuration registration mechanism.
+    - key: B
+      text: "META-INF/spring.factories under org.springframework.boot.autoconfigure.EnableAutoConfiguration"
+      correct: false
+      explanation: That was the Boot 2 style and is not used for auto-configuration in Boot 3.
+    - key: C
+      text: "META-INF/spring.handlers"
+      correct: false
+      explanation: spring.handlers registers custom XML namespaces.
+    - key: D
+      text: "application.properties under spring.autoconfigure.imports"
+      correct: false
+      explanation: There is no such property; registration lives on the classpath in the imports file.
+
+- topicSlug: auto-configuration
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which annotations are commonly used to make an auto-configuration conditional? Select all that apply.
+  explanation: >-
+    @ConditionalOnClass checks the classpath, @ConditionalOnMissingBean checks user bean definitions,
+    @ConditionalOnProperty checks property values and @ConditionalOnWebApplication checks the application type.
+    @ConditionalOnBeanPresent does not exist.
+  options:
+    - key: A
+      text: "@ConditionalOnClass"
+      correct: true
+      explanation: It activates configuration only when a class is on the classpath.
+    - key: B
+      text: "@ConditionalOnMissingBean"
+      correct: true
+      explanation: It backs off when the user already defined a matching bean.
+    - key: C
+      text: "@ConditionalOnProperty"
+      correct: true
+      explanation: It toggles configuration based on a property value.
+    - key: D
+      text: "@ConditionalOnWebApplication"
+      correct: true
+      explanation: It matches servlet, reactive or non-web application contexts.
+    - key: E
+      text: "@ConditionalOnBeanPresent"
+      correct: false
+      explanation: No such annotation exists; the real one is @ConditionalOnBean.
+
+- topicSlug: auto-configuration
+  type: FIND_BUG
+  difficulty: HARD
+  statement: >-
+    A team builds a custom Spring Boot 3 starter. Its auto-configuration class never activates even though the class
+    is correctly annotated with @AutoConfiguration. What is the problem?
+  codeSnippet: |-
+    # src/main/resources/META-INF/spring.factories
+    org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+    com.example.starter.ExampleAutoConfiguration
+  explanation: >-
+    Spring Boot 3 imports auto-configuration classes from META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports,
+    one class name per line. The EnableAutoConfiguration key in spring.factories is no longer read for auto-configuration.
+  options:
+    - key: A
+      text: >-
+        The class must be listed in META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports instead of spring.factories
+      correct: true
+      explanation: Boot 3 uses the dedicated AutoConfiguration.imports file.
+    - key: B
+      text: >-
+        Auto-configuration classes must be annotated with @Component instead of @AutoConfiguration
+      correct: false
+      explanation: "@AutoConfiguration is the correct annotation; registration is the problem here."
+    - key: C
+      text: >-
+        spring.factories files are never read by Spring Boot 3
+      correct: false
+      explanation: spring.factories is still used for other extension points, just not auto-configuration.
+    - key: D
+      text: >-
+        The property spring.autoconfigure.enabled=false must be set
+      correct: false
+      explanation: Auto-configuration is enabled by @EnableAutoConfiguration, not that property.
+
+- topicSlug: auto-configuration
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    An application defines its own @Bean DataSource backed by HikariCP. Spring Boot's DataSourceAutoConfiguration is
+    on the classpath, yet no duplicate DataSource error occurs. Why?
+  explanation: >-
+    DataSourceAutoConfiguration is guarded by @ConditionalOnMissingBean(DataSource.class). Because the user-defined
+    DataSource bean is registered first, the auto-configuration backs off and only configures the details it manages
+    without creating another DataSource.
+  options:
+    - key: A
+      text: >-
+        The auto-configuration detects the user-defined DataSource bean and backs off due to @ConditionalOnMissingBean
+      correct: true
+      explanation: User beans take precedence over auto-configured defaults.
+    - key: B
+      text: >-
+        Spring Boot disables DataSource auto-configuration whenever @Configuration is present
+      correct: false
+      explanation: "@Configuration is present in every Boot app; it does not disable auto-configuration."
+    - key: C
+      text: >-
+        The second DataSource is created lazily and fails only on first use
+      correct: false
+      explanation: DataSource beans are singletons and would fail at startup if duplicated.
+    - key: D
+      text: >-
+        @Bean methods always override auto-configuration regardless of conditions
+      correct: false
+      explanation: Overriding happens through bean definitions and conditions, not through Java overriding.
+
+- topicSlug: configuration-properties-profiles
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    A class is annotated with @ConfigurationProperties(prefix = "app.payment") but is not annotated with @Component.
+    Which annotation makes Spring Boot register it as a configuration properties bean?
+  explanation: >-
+    @EnableConfigurationProperties(PaymentProperties.class) registers the class as a bean, or
+    @ConfigurationPropertiesScan scans packages for @ConfigurationProperties classes. Adding @Component also works,
+    but the question asks for a configuration-properties-specific annotation.
+  options:
+    - key: A
+      text: "@EnableConfigurationProperties(PaymentProperties.class)"
+      correct: true
+      explanation: It registers and binds the properties class explicitly.
+    - key: B
+      text: "@EnableWebMvc"
+      correct: false
+      explanation: That imports Spring MVC configuration and does not bind properties classes.
+    - key: C
+      text: "@PropertySource"
+      correct: false
+      explanation: "@PropertySource adds a property source but does not create the properties bean."
+    - key: D
+      text: "@ConfigurationPropertiesBinding"
+      correct: false
+      explanation: That annotation marks a converter bean used during binding, not the properties class itself.
+
+- topicSlug: configuration-properties-profiles
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    Relaxed binding lets the property app.payment-gateway.timeout-ms bind to a field named timeoutMs in a
+    @ConfigurationProperties class.
+  explanation: >-
+    Relaxed binding accepts kebab-case, camelCase and underscore variants for configuration property names. For
+    environment variables, APP_PAYMENT_GATEWAY_TIMEOUT_MS maps to the same canonical property.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Kebab-case timeout-ms and camelCase timeoutMs are equivalent under relaxed binding.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: This name translation is exactly what relaxed binding provides.
+
+- topicSlug: configuration-properties-profiles
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which of these activate a Spring profile named prod? Select all that apply.
+  explanation: >-
+    spring.profiles.active as a property, the SPRING_PROFILES_ACTIVE environment variable and @ActiveProfiles on a
+    test class activate profiles. Putting @Profile("prod") on a bean only restricts when that bean is registered; it
+    does not activate the profile.
+  options:
+    - key: A
+      text: "Setting spring.profiles.active=prod in application.properties or a command-line argument"
+      correct: true
+      explanation: The spring.profiles.active property is the standard activation switch.
+    - key: B
+      text: "Starting the JVM with SPRING_PROFILES_ACTIVE=prod"
+      correct: true
+      explanation: Environment variables are mapped to Spring properties, activating the profile.
+    - key: C
+      text: "Annotating a test class with @ActiveProfiles(\"prod\")"
+      correct: true
+      explanation: "@ActiveProfiles activates profiles for the Spring test context."
+    - key: D
+      text: "Annotating a @Configuration class with @Profile(\"prod\")"
+      correct: false
+      explanation: "@Profile restricts registration to when prod is active; it does not turn prod on."
+    - key: E
+      text: "Annotating the main method with @Profile(\"prod\")"
+      correct: false
+      explanation: "@Profile does not activate profiles and is not applied to main methods."
+
+- topicSlug: configuration-properties-profiles
+  type: CODE_OUTPUT
+  difficulty: HARD
+  statement: >-
+    Only app.mail.host=smtp.example.com is configured. What does mailInfo() return for this constructor-bound
+    properties class?
+  codeSnippet: |-
+    @ConfigurationProperties(prefix = "app.mail")
+    public record MailProperties(String host, int port, boolean ssl) {
+        public MailProperties {
+            if (host == null) host = "localhost";
+            if (port == 0) port = 25;
+        }
+    }
+
+    // in a service
+    String mailInfo() {
+        return props.host() + ":" + props.port() + ":" + props.ssl();
+    }
+  explanation: >-
+    With constructor binding, missing properties are passed as null or primitive defaults (0, false) and then the
+    compact canonical constructor applies. host comes from configuration, port defaults to 25 and ssl stays false,
+    producing smtp.example.com:25:false.
+  options:
+    - key: A
+      text: "smtp.example.com:25:false"
+      correct: true
+      explanation: The host binds from configuration while the compact constructor supplies the port default.
+    - key: B
+      text: "smtp.example.com:0:false"
+      correct: false
+      explanation: The compact constructor replaces port 0 with 25.
+    - key: C
+      text: "localhost:25:false"
+      correct: false
+      explanation: host is present in configuration and overrides the null fallback.
+    - key: D
+      text: "Binding fails because port and ssl are missing"
+      correct: false
+      explanation: Missing values are allowed; primitives get zero/false and reference types get null.
+
+- topicSlug: configuration-properties-profiles
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    The property payment.timeout-ms=3s exists in application.yml, but the application fails to start with an
+    unresolved placeholder for payment.timeout. Why?
+  codeSnippet: |-
+    @Service
+    public class PaymentClient {
+        private final Duration timeout;
+
+        public PaymentClient(@Value("${payment.timeout}") Duration timeout) {
+            this.timeout = timeout;
+        }
+    }
+  explanation: >-
+    @Value placeholders do not use relaxed binding. payment.timeout is a different key from payment.timeout-ms, so
+    the placeholder cannot be resolved. Either reference ${payment.timeout-ms} or use @ConfigurationProperties, which
+    supports relaxed binding and Duration conversion.
+  options:
+    - key: A
+      text: >-
+        @Value does not apply relaxed binding, so payment.timeout is not matched by payment.timeout-ms
+      correct: true
+      explanation: Relaxed binding is a @ConfigurationProperties feature, not an @Value feature.
+    - key: B
+      text: >-
+        @Value cannot inject Duration objects
+      correct: false
+      explanation: Spring's conversion service converts "3s" to Duration for @Value as well.
+    - key: C
+      text: >-
+        Properties ending in -ms are ignored by Spring Boot
+      correct: false
+      explanation: The property is valid; the placeholder key is what does not match.
+    - key: D
+      text: >-
+        @Value requires a default value after a colon
+      correct: false
+      explanation: Default values are optional; the unresolved key is the failure cause.
+
+- topicSlug: configuration-properties-profiles
+  type: SCENARIO
+  difficulty: HARD
+  statement: >-
+    application.yml sets app.mode=default, application-prod.yml sets app.mode=prod, and the environment variable
+    APP_MODE=env is exported before starting the app with the prod profile active. What does @Value("${app.mode}")
+    receive?
+  explanation: >-
+    Spring's property source precedence puts OS environment variables above packaged config files (application-prod.yml
+    overrides application.yml). SystemEnvironmentPropertySource also resolves APP_MODE for app.mode, so the injected
+    value is env.
+  options:
+    - key: A
+      text: "env"
+      correct: true
+      explanation: Environment variables outrank profile-specific and base config files.
+    - key: B
+      text: "prod"
+      correct: false
+      explanation: application-prod.yml overrides application.yml, but the environment variable overrides both.
+    - key: C
+      text: "default"
+      correct: false
+      explanation: The base file is the lowest-precedence of the three sources.
+    - key: D
+      text: >-
+        Startup fails because app.mode is defined in three places
+      correct: false
+      explanation: Multiple sources are expected; precedence selects one value.

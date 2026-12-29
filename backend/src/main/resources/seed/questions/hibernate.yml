@@ -1,0 +1,423 @@
+- topicSlug: persistence-context-and-entity-states
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    An entity loaded inside a @Transactional service method is returned to the controller. After the transaction
+    commits, what state is the entity in?
+  explanation: >-
+    The persistence context is tied to the transaction/session. When it closes, previously managed entities become
+    detached: they still hold their data but are no longer tracked for dirty checking or lazy loading.
+  options:
+    - key: A
+      text: Detached
+      correct: true
+      explanation: Closing the persistence context detaches its managed entities.
+    - key: B
+      text: Managed
+      correct: false
+      explanation: Managed entities require an open persistence context.
+    - key: C
+      text: Removed
+      correct: false
+      explanation: Committing a transaction does not schedule the entity for deletion.
+    - key: D
+      text: Transient
+      correct: false
+      explanation: A transient entity has never been associated with a persistence context and has no persistent identity.
+
+- topicSlug: persistence-context-and-entity-states
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    Within one persistence context, calling find(Order.class, 1L) twice returns the same managed instance and the
+    second call does not need to hit the database.
+  explanation: >-
+    The persistence context acts as the first-level cache. Once an entity is managed, subsequent lookups by id return
+    the cached instance. The database is queried again only if the entity was detached, removed, evicted or the
+    persistence context was cleared.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: First-level caching guarantees identity within a persistence context.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: The first-level cache prevents a second select for an already managed entity.
+
+- topicSlug: persistence-context-and-entity-states
+  type: SCENARIO
+  difficulty: EASY
+  statement: >-
+    A developer loads an Order in one transaction, closes it, then changes order.setStatus(SHIPPED) on the detached
+    entity and expects the database to be updated on the next request. Why does nothing happen?
+  explanation: >-
+    Dirty checking only applies to managed entities inside an active persistence context. The detached entity's
+    change is just an in-memory field update. To persist it, reattach via merge (inside a transaction) or load and
+    modify a managed instance.
+  options:
+    - key: A
+      text: >-
+        The entity is detached and outside a persistence context, so no dirty checking observes the change
+      correct: true
+      explanation: Hibernate flushes changes only for managed entities.
+    - key: B
+      text: >-
+        Hibernate only supports inserts, never updates on entities
+      correct: false
+      explanation: Managed entities are updated automatically through dirty checking.
+    - key: C
+      text: >-
+        setStatus must be annotated with @Transactional
+      correct: false
+      explanation: "@Transactional belongs on service methods, not entity setters."
+    - key: D
+      text: >-
+        The transaction was rolled back automatically when the method returned
+      correct: false
+      explanation: The method completed normally; the persistence context simply closed.
+
+- topicSlug: flushing-and-dirty-checking
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    With FlushModeType.AUTO, when does Hibernate typically flush pending changes automatically?
+  explanation: >-
+    AUTO flushes before transaction commit and before executing JPQL/Criteria queries whose affected tables overlap
+    with pending changes, so queries observe modified data. It does not flush before every single operation, which is
+    why JDBC batching remains effective.
+  options:
+    - key: A
+      text: >-
+        Before transaction commit and before queries that touch tables with pending changes
+      correct: true
+      explanation: That balances query consistency with batching efficiency.
+    - key: B
+      text: >-
+        After every setter call on a managed entity
+      correct: false
+      explanation: Setters just mark the entity dirty; flushing happens later.
+    - key: C
+      text: >-
+        Only when entityManager.flush() is called manually
+      correct: false
+      explanation: AUTO flushes automatically on commit and relevant queries.
+    - key: D
+      text: >-
+        Never, unless FlushModeType.COMMIT is enabled
+      correct: false
+      explanation: COMMIT mode reduces flushes to commit time; AUTO is the default and flushes more often.
+
+- topicSlug: flushing-and-dirty-checking
+  type: CODE_OUTPUT
+  difficulty: HARD
+  statement: >-
+    Both statements run inside the same transaction. Assuming User 1 exists with username "old", what does
+    user.getUsername() print after the bulk update?
+  codeSnippet: |-
+    @Transactional
+    public void demo() {
+        User user = entityManager.find(User.class, 1L); // username = "old"
+        entityManager.createQuery("update User u set u.username = :name where u.id = 1")
+                .setParameter("name", "new")
+                .executeUpdate();
+        System.out.println(user.getUsername());
+    }
+  explanation: >-
+    Bulk JPQL updates go straight to the database and bypass the persistence context. The managed User instance in
+    memory is not refreshed, so user.getUsername() still returns "old". Use clearAutomatically = true on @Modifying
+    or entityManager.refresh/clear when the context must see bulk changes.
+  options:
+    - key: A
+      text: old
+      correct: true
+      explanation: The managed instance keeps its stale state until cleared or refreshed.
+    - key: B
+      text: new
+      correct: false
+      explanation: Hibernate does not synchronize in-memory entities after bulk updates automatically.
+    - key: C
+      text: "null"
+      correct: false
+      explanation: The field value is not cleared by the bulk update.
+    - key: D
+      text: An exception is thrown because a managed entity cannot coexist with a bulk update
+      correct: false
+      explanation: The update executes; the risk is stale state and later overwrites, not an immediate exception.
+
+- topicSlug: lazy-vs-eager-fetching
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What is the most common cause of LazyInitializationException in a Spring Boot REST API?
+  explanation: >-
+    With spring.jpa.open-in-view=false, a lazy association that was not initialized inside the transaction is
+    accessed later during JSON serialization, after the EntityManager has closed. The fix is to fetch required data in
+    the service transaction via DTO projections or explicit fetch joins.
+  options:
+    - key: A
+      text: >-
+        Accessing an uninitialized lazy association after the persistence context or transaction has closed
+      correct: true
+      explanation: Lazy loading requires an open session to execute its query.
+    - key: B
+      text: >-
+        Using FetchType.LAZY on a @ManyToOne association
+      correct: false
+      explanation: Lazy associations are fine as long as they are initialized within the persistence context.
+    - key: C
+      text: >-
+        Calling repository.findById inside a @Transactional method
+      correct: false
+      explanation: That is normal and the session is open.
+    - key: D
+      text: >-
+        Returning DTOs instead of entities from controllers
+      correct: false
+      explanation: DTOs avoid lazy loading issues because they contain only eagerly mapped data.
+
+- topicSlug: lazy-vs-eager-fetching
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    On a @ManyToOne association, FetchType.LAZY causes Hibernate to load a proxy for the associated entity and
+    initialize it only when a method other than the identifier getter is called.
+  explanation: >-
+    For a to-one association Hibernate can create a proxy carrying the foreign key id. Reading only the id may not
+    trigger initialization; accessing other state initializes the proxy. Explicit LAZY on @ManyToOne avoids the
+    default EAGER fetch.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Hibernate proxies @ManyToOne associations and initializes them on demand.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Lazy to-one proxies are standard Hibernate behavior (with a known caveat for optional one-to-one inverse sides).
+
+- topicSlug: lazy-vs-eager-fetching
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    Why does Spring Boot recommend disabling spring.jpa.open-in-view (OSIV) in production APIs?
+  explanation: >-
+    Open Session In View keeps the EntityManager open during view rendering/serialization. This masks missing fetch
+    planning (lazy loading silently works in controllers), holds database connections longer per request and makes
+    connection pool exhaustion more likely under load.
+  options:
+    - key: A
+      text: >-
+        It keeps the persistence context open during rendering, masking lazy-loading mistakes and holding connections longer
+      correct: true
+      explanation: Explicit fetch planning inside the service layer is safer and more predictable.
+    - key: B
+      text: >-
+        It prevents Hibernate from using transactions at all
+      correct: false
+      explanation: Transactions still work; OSIV only controls when the EntityManager is bound to the request.
+    - key: C
+      text: >-
+        It disables the first-level cache completely
+      correct: false
+      explanation: First-level caching still works within each persistence context.
+    - key: D
+      text: >-
+        It forces every association to EAGER fetching
+      correct: false
+      explanation: OSIV allows lazy loading to run during rendering; it does not change fetch types.
+
+- topicSlug: n-plus-one-select-problem
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    A list endpoint loads 100 Order entities and then serializes order.getCustomer().getName() for each. Logs show 1
+    query for orders plus 100 queries for customers. What is the most direct fix for this @ManyToOne association?
+  explanation: >-
+    This is the classic N+1 select problem. When a to-one association is needed for every parent, fetch it in the same
+    query using @EntityGraph(attributePaths = "customer") or JPQL join fetch so Hibernate initializes it with the
+    parents. DTO projections selecting only required columns are another clean option.
+  options:
+    - key: A
+      text: >-
+        Fetch the association in the initial query with @EntityGraph or join fetch
+      correct: true
+      explanation: A single query with a to-one join avoids the extra customer selects.
+    - key: B
+      text: >-
+        Add @Transactional(readOnly = true) so Hibernate stops querying customers
+      correct: false
+      explanation: Read-only transactions skip dirty checking but still need queries to load data.
+    - key: C
+      text: >-
+        Mark Customer as @Immutable
+      correct: false
+      explanation: "@Immutable is a Hibernate hint for read-only entities and does not eliminate N+1 loads."
+    - key: D
+      text: >-
+        Enable the second-level cache and keep the loop unchanged
+      correct: false
+      explanation: Caching may reduce later query counts, but the first request still suffers N+1 and cached data can be stale.
+
+- topicSlug: n-plus-one-select-problem
+  type: CODE_OUTPUT
+  difficulty: HARD
+  statement: >-
+    One query loads 30 Order entities. The code then iterates all 30 and accesses order.getLines(), which is a lazy
+    collection annotated with @BatchSize(size = 25). Assuming no other queries or caching, how many SQL SELECT
+    statements execute in total?
+  codeSnippet: |-
+    // Order.lines: @OneToMany(fetch = FetchType.LAZY) @BatchSize(size = 25)
+    List<Order> orders = orderRepository.findAll(); // 1 SELECT -> 30 orders
+    for (Order order : orders) {
+        order.getLines().size(); // touch every lazy collection
+    }
+  explanation: >-
+    Batch fetching initializes up to 25 uninitialized collections with one IN query. The 30 collections are therefore
+    initialized in 2 batches (25 + 5), adding 2 collection SELECTs to the initial 1 query: 3 SELECT statements total
+    instead of 31 with plain lazy loading. With @BatchSize(size = 50) it would be 2 queries total.
+  options:
+    - key: A
+      text: "3"
+      correct: true
+      explanation: One query for the orders plus two batched queries for 30 collections at batch size 25.
+    - key: B
+      text: "31"
+      correct: false
+      explanation: That is the unbatched N+1 count, ignoring @BatchSize.
+    - key: C
+      text: "2"
+      correct: false
+      explanation: Two is only the collection query count; the initial order query also counts.
+    - key: D
+      text: "30"
+      correct: false
+      explanation: That would be the number of collections, not the total SQL statements.
+
+- topicSlug: hibernate-caching
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about Hibernate's first-level and second-level caches are correct? Select all that apply.
+  explanation: >-
+    The first-level cache is the persistence context and is always active per Session/EntityManager; it guarantees
+    entity identity within that scope. The second-level cache is optional, shared across sessions and configured with a
+    cache provider and @Cacheable (or cache concurrency strategy) on entities/collections.
+  options:
+    - key: A
+      text: "The first-level cache is the persistence context and is enabled by default"
+      correct: true
+      explanation: Every Session/EntityManager has its own mandatory persistence context.
+    - key: B
+      text: "The second-level cache is shared across sessions and must be enabled explicitly"
+      correct: true
+      explanation: It requires a region factory provider and cache configuration.
+    - key: C
+      text: "The second-level cache stores managed entity instances that are shared between sessions"
+      correct: false
+      explanation: It caches dehydrated entity state; each session still creates its own managed instance.
+    - key: D
+      text: "Query caching is enabled automatically whenever the second-level cache is on"
+      correct: false
+      explanation: Query caching is a separate opt-in setting (hibernate.cache.use_query_cache).
+    - key: E
+      text: "The first-level cache can be disabled globally in application.yml"
+      correct: false
+      explanation: The persistence context is fundamental to JPA and not a toggleable cache.
+
+- topicSlug: hibernate-caching
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    Enabling the Hibernate second-level cache requires more than adding @Cacheable to an entity; a cache provider and
+    Hibernate cache settings are also required.
+  explanation: >-
+    @Cacheable (or @Cache with a concurrency strategy) marks an entity as cacheable, but Hibernate needs
+    hibernate.cache.use_second_level_cache=true and a RegionFactory such as Ehcache or JCache on the classpath. Spring
+    Boot does not enable Hibernate's second-level cache out of the box.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: The annotation alone has no effect without a configured region factory and cache setting.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: "@Cacheable is just one piece of the configuration."
+
+- topicSlug: hibernate-entity-lifecycle-and-callbacks
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which JPA lifecycle callback is invoked before an entity is inserted for the first time?
+  explanation: >-
+    @PrePersist runs before persist/flush of a new entity, allowing defaults or timestamps to be set before the INSERT.
+    @PostPersist runs after the INSERT, @PreUpdate before an UPDATE and @PostLoad after an entity is loaded.
+  options:
+    - key: A
+      text: "@PrePersist"
+      correct: true
+      explanation: It runs before the insert operation.
+    - key: B
+      text: "@PostLoad"
+      correct: false
+      explanation: "@PostLoad runs after an entity is loaded from the database."
+    - key: C
+      text: "@PreUpdate"
+      correct: false
+      explanation: "@PreUpdate runs before an UPDATE of an existing managed entity."
+    - key: D
+      text: "@PostRemove"
+      correct: false
+      explanation: "@PostRemove runs after deletion."
+
+- topicSlug: hibernate-entity-lifecycle-and-callbacks
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    A developer defines this converter to store a Status enum as a code, but entities persist the enum name instead of
+    the converted code. Why is the converter not applied?
+  codeSnippet: |-
+    @Converter(autoApply = false)
+    public class StatusConverter implements AttributeConverter<Status, String> {
+        @Override
+        public String convertToDatabaseColumn(Status status) {
+            return status == null ? null : status.getCode();
+        }
+
+        @Override
+        public Status convertToEntityAttribute(String code) {
+            return Status.fromCode(code);
+        }
+    }
+
+    @Entity
+    public class Ticket {
+        @Id @GeneratedValue private Long id;
+        private Status status;
+    }
+  explanation: >-
+    With autoApply = false the converter is not applied automatically to every attribute of that type. It must be
+    selected explicitly on the entity field with @Convert(converter = StatusConverter.class), or autoApply = true can
+    make it the default for Status attributes.
+  options:
+    - key: A
+      text: >-
+        autoApply = false requires @Convert(converter = StatusConverter.class) on the entity attribute
+      correct: true
+      explanation: Explicit @Convert selects the converter when autoApply is disabled.
+    - key: B
+      text: >-
+        AttributeConverter cannot convert to String
+      correct: false
+      explanation: String is a valid database column type for a converter.
+    - key: C
+      text: >-
+        Enums can never be converted by AttributeConverter
+      correct: false
+      explanation: AttributeConverter is the standard way to map enums to custom codes.
+    - key: D
+      text: >-
+        The converter must be annotated with @Embeddable
+      correct: false
+      explanation: Converters use @Converter, not @Embeddable.

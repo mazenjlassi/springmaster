@@ -1,0 +1,680 @@
+- topicSlug: spring-mvc-request-flow
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What is the main responsibility of DispatcherServlet in Spring MVC?
+  explanation: >-
+    DispatcherServlet is the front controller. It receives every request, asks HandlerMapping which handler should
+    process it, delegates invocation to a HandlerAdapter and renders or writes the result through resolvers and
+    message converters.
+  options:
+    - key: A
+      text: >-
+        Receiving requests as a front controller, resolving a handler and delegating invocation and response handling
+      correct: true
+      explanation: That delegation chain is what makes DispatcherServlet the central request dispatcher.
+    - key: B
+      text: >-
+        Parsing SQL queries and managing database transactions for controllers
+      correct: false
+      explanation: Persistence and transactions belong to the service and repository layers.
+    - key: C
+      text: >-
+        Compiling Thymeleaf templates into static HTML files
+      correct: false
+      explanation: Template rendering is handled by view resolvers and the view implementation, not by DispatcherServlet alone.
+    - key: D
+      text: >-
+        Applying Spring Security authorization rules
+      correct: false
+      explanation: Security is enforced by the servlet filter chain before or around DispatcherServlet.
+
+- topicSlug: spring-mvc-request-flow
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    Which order best describes how an HTTP request reaches a Spring MVC controller method?
+  explanation: >-
+    Servlet filters run before DispatcherServlet. DispatcherServlet consults HandlerMapping to find the handler,
+    then asks a HandlerAdapter to resolve arguments and invoke the controller method.
+  options:
+    - key: A
+      text: >-
+        Servlet filters, DispatcherServlet, HandlerMapping, HandlerAdapter, controller method
+      correct: true
+      explanation: That is the standard Spring MVC dispatch pipeline.
+    - key: B
+      text: >-
+        DispatcherServlet, controller method, HandlerMapping, servlet filters
+      correct: false
+      explanation: Filters surround DispatcherServlet and mapping must happen before invoking the controller.
+    - key: C
+      text: >-
+        HandlerAdapter, DispatcherServlet, servlet filters, HandlerMapping, controller method
+      correct: false
+      explanation: HandlerAdapter is selected by DispatcherServlet after HandlerMapping resolves the handler.
+    - key: D
+      text: >-
+        Servlet filters, HandlerAdapter, controller method, DispatcherServlet, HandlerMapping
+      correct: false
+      explanation: HandlerMapping and DispatcherServlet come before the controller invocation.
+
+- topicSlug: spring-mvc-request-flow
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    @RestController is a combination of @Controller and @ResponseBody, so returned objects are serialized to the
+    response body instead of being interpreted as view names.
+  explanation: >-
+    Indeed, @RestController is meta-annotated with @Controller and @ResponseBody. A String returned from a
+    @RestController method is written as the body (for example via StringHttpMessageConverter) rather than resolved
+    as a template name.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: "@ResponseBody on every method tells Spring to serialize return values directly."
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Returning a String from @RestController writes text, unlike a plain @Controller where it may be a view name.
+
+- topicSlug: spring-mvc-request-flow
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which of the following are valid ways for a @RestController method to influence the HTTP response status? Select all
+    that apply.
+  explanation: >-
+    A method can return ResponseEntity with an explicit status, annotate the handler method with @ResponseStatus,
+    inject HttpServletResponse and call setStatus, or throw an exception mapped by an @ExceptionHandler. Returning a
+    view name from @RestController does not select a template.
+  options:
+    - key: A
+      text: "Returning ResponseEntity<T> with the desired status"
+      correct: true
+      explanation: ResponseEntity carries status, headers and body together.
+    - key: B
+      text: "Annotating the handler method with @ResponseStatus(HttpStatus.CREATED)"
+      correct: true
+      explanation: "@ResponseStatus declares the default status for successful invocation."
+    - key: C
+      text: "Calling response.setStatus(202) on an injected HttpServletResponse"
+      correct: true
+      explanation: Writing directly to the servlet response controls the status code.
+    - key: D
+      text: "Throwing an exception handled by an @ExceptionHandler that returns a ResponseEntity"
+      correct: true
+      explanation: Exception handlers produce the response and can choose any status.
+    - key: E
+      text: "Returning a Thymeleaf template name String, which selects the response status"
+      correct: false
+      explanation: In @RestController the String is the body; it never selects a template or status.
+
+- topicSlug: spring-mvc-request-flow
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A request for GET /orders/42 matches @GetMapping("/orders/{id}"). Which MVC component is responsible for invoking
+    the controller method and resolving its id argument and return value?
+  explanation: >-
+    HandlerMapping finds the handler for the URL, but the HandlerAdapter does the work of invoking it: it uses
+    HandlerMethodArgumentResolvers for parameters such as @PathVariable and HandlerMethodReturnValueHandlers to
+    process the return value, including writing the body with HttpMessageConverters.
+  options:
+    - key: A
+      text: HandlerAdapter
+      correct: true
+      explanation: HandlerAdapter bridges the generic DispatcherServlet contract to the specific handler type.
+    - key: B
+      text: HandlerMapping
+      correct: false
+      explanation: HandlerMapping only locates the handler; it does not invoke it.
+    - key: C
+      text: ViewResolver
+      correct: false
+      explanation: ViewResolver resolves view names for view-rendering handlers, not REST argument binding.
+    - key: D
+      text: HandlerExceptionResolver
+      correct: false
+      explanation: It handles exceptions, not normal argument resolution and invocation.
+
+- topicSlug: rest-controllers-and-http-semantics
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which set of HTTP methods is defined as idempotent?
+  explanation: >-
+    GET, PUT, DELETE, HEAD and OPTIONS are idempotent: repeating the same request has the same intended effect on the
+    server state. POST is not idempotent and PATCH is not guaranteed to be idempotent.
+  options:
+    - key: A
+      text: "GET, PUT, DELETE, HEAD, OPTIONS"
+      correct: true
+      explanation: Repeating any of these requests leaves the server in the same state as a single call.
+    - key: B
+      text: "GET, POST, PUT"
+      correct: false
+      explanation: POST is not idempotent; repeating it can create duplicate resources.
+    - key: C
+      text: "POST, PATCH, DELETE"
+      correct: false
+      explanation: POST and PATCH are not idempotent in general.
+    - key: D
+      text: "GET, PATCH, CONNECT"
+      correct: false
+      explanation: PATCH is not guaranteed idempotent and CONNECT is unrelated to CRUD semantics.
+
+- topicSlug: rest-controllers-and-http-semantics
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which response is the conventional REST reply to a successful POST that creates a new resource?
+  explanation: >-
+    201 Created is the standard status for resource creation. A Location header pointing to the new resource URI is
+    conventional, and a representation of the created resource may be included in the body.
+  options:
+    - key: A
+      text: "201 Created with a Location header pointing to the new resource"
+      correct: true
+      explanation: This follows HTTP semantics for creating a subordinate resource.
+    - key: B
+      text: "200 OK with no Location header and an empty body"
+      correct: false
+      explanation: 200 is valid but loses the explicit created signal and canonical URI.
+    - key: C
+      text: "204 No Content always, regardless of the request"
+      correct: false
+      explanation: 204 is common for delete or update with no body, not the conventional create response.
+    - key: D
+      text: "302 Found redirecting to a login page"
+      correct: false
+      explanation: A redirect is unrelated to REST resource creation semantics.
+
+- topicSlug: rest-controllers-and-http-semantics
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    PUT is idempotent while PATCH is not guaranteed to be idempotent.
+  explanation: >-
+    PUT replaces the target resource representation; sending the same PUT twice yields the same server state. PATCH
+    applies partial modifications and its idempotence depends on the patch document and server implementation.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: This is the key semantic difference between PUT and PATCH.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: PUT is idempotent by specification; PATCH is not guaranteed to be.
+
+- topicSlug: rest-controllers-and-http-semantics
+  type: CODE_OUTPUT
+  difficulty: EASY
+  statement: >-
+    A client posts a valid CreateOrderRequest for order 42. What status code and Location header does this handler
+    return?
+  codeSnippet: |-
+    @PostMapping("/api/orders")
+    public ResponseEntity<OrderDto> create(@Valid @RequestBody CreateOrderRequest request) {
+        OrderDto created = orderService.create(request); // created.id() == 42
+        return ResponseEntity.created(URI.create("/api/orders/" + created.id())).body(created);
+    }
+  explanation: >-
+    ResponseEntity.created(URI) builds a 201 Created response with the Location header set to the provided URI, and
+    .body(created) attaches the serialized order. The response is therefore 201 with Location: /api/orders/42.
+  options:
+    - key: A
+      text: "201 Created, Location: /api/orders/42"
+      correct: true
+      explanation: ResponseEntity.created sets both the status and the Location header.
+    - key: B
+      text: "200 OK, Location: /api/orders/42"
+      correct: false
+      explanation: created(URI) sets 201, not 200.
+    - key: C
+      text: "201 Created with no Location header"
+      correct: false
+      explanation: ResponseEntity.created(URI) explicitly sets the Location header.
+    - key: D
+      text: "204 No Content, Location: /api/orders/42"
+      correct: false
+      explanation: A body is attached explicitly, and the status is 201.
+
+- topicSlug: rest-controllers-and-http-semantics
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which status code choices are semantically appropriate for these REST operations? Select all that apply.
+  explanation: >-
+    201 is right for creating a resource, 204 for a successful delete with no response body, 400 for invalid request
+    input and 404 for a missing resource. 200 is the normal success code, not an error code.
+  options:
+    - key: A
+      text: "201 for a POST that creates a resource"
+      correct: true
+      explanation: 201 Created communicates the creation result.
+    - key: B
+      text: "204 for a successful DELETE with no body"
+      correct: true
+      explanation: 204 No Content indicates success without a payload.
+    - key: C
+      text: "400 for a request body that fails validation"
+      correct: true
+      explanation: Client-supplied invalid input is a bad request.
+    - key: D
+      text: "404 for GET on a resource id that does not exist"
+      correct: true
+      explanation: The requested resource is absent.
+    - key: E
+      text: "200 for every error response so clients can parse the error body"
+      correct: false
+      explanation: Error responses should use an appropriate 4xx or 5xx status alongside the error body.
+
+- topicSlug: request-validation
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    A request DTO contains a nested Address object that also has @NotBlank constraints. Which annotation on the
+    address field triggers validation of the nested object?
+  explanation: >-
+    Bean Validation does not cascade into nested objects automatically. Place @Valid (or @Validated) on the field so
+    constraints inside Address are evaluated when the parent is validated.
+  options:
+    - key: A
+      text: "@Valid on the Address field"
+      correct: true
+      explanation: "@Valid triggers cascaded validation of the referenced object graph."
+    - key: B
+      text: "@NotNull on the Address field alone"
+      correct: false
+      explanation: "@NotNull verifies presence but does not cascade into Address constraints."
+    - key: C
+      text: "@RequestBody on the Address field"
+      correct: false
+      explanation: "@RequestBody is for controller parameters, not nested validation."
+    - key: D
+      text: "Nothing extra; nested validation is always automatic"
+      correct: false
+      explanation: Without @Valid, nested constraints are silently skipped.
+
+- topicSlug: request-validation
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    With Bean Validation on the classpath, a @Valid @RequestBody parameter that violates constraints causes Spring MVC
+    to respond with 400 Bad Request by default.
+  explanation: >-
+    Spring MVC validates the argument after deserialization and raises MethodArgumentNotValidException when
+    constraints fail. Without a custom handler it maps to 400 Bad Request with validation details.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: MethodArgumentNotValidException resolves to 400 by default.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Validation failure is a client error mapped to 400.
+
+- topicSlug: request-validation
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    The request DTO has validation constraints, yet invalid JSON such as a blank email and a two-character password
+    reaches the service method. What is missing?
+  codeSnippet: |-
+    public record CreateUserRequest(
+        @NotBlank @Email String email,
+        @Size(min = 8) String password) {}
+
+    @PostMapping("/api/users")
+    public ResponseEntity<UserResponse> create(@RequestBody CreateUserRequest request) {
+        return ResponseEntity.status(201).body(userService.create(request));
+    }
+  explanation: >-
+    The parameter is annotated with @RequestBody but not @Valid. Without @Valid, Spring deserializes the JSON and
+    never triggers Bean Validation, so the constraints are ignored. Adding @Valid before @RequestBody fixes it.
+  options:
+    - key: A
+      text: "@Valid is missing on the @RequestBody parameter"
+      correct: true
+      explanation: "@Valid activates Bean Validation during argument resolution."
+    - key: B
+      text: The constraints must be placed on the controller method instead of the record
+      correct: false
+      explanation: Constraints belong on the DTO; the parameter just needs to be validated with @Valid.
+    - key: C
+      text: Records cannot be validated with Bean Validation
+      correct: false
+      explanation: Records work with Bean Validation since Spring Framework 6 / Java records support.
+    - key: D
+      text: "@NotNull must replace @NotBlank"
+      correct: false
+      explanation: Both constraints would work, but neither runs without @Valid.
+
+- topicSlug: request-validation
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A controller has @Valid @RequestBody on a DTO and a @RestControllerAdvice handles validation failures. Which
+    exception type should the advice handle to access field-level error messages in Spring MVC?
+  explanation: >-
+    For a @Valid @RequestBody failure, Spring raises MethodArgumentNotValidException. Its BindingResult exposes field
+    errors. In Spring Framework 6.1+, constraints directly on controller method parameters raise
+    HandlerMethodValidationException instead.
+  options:
+    - key: A
+      text: MethodArgumentNotValidException
+      correct: true
+      explanation: It carries the BindingResult with field errors for @Valid request bodies.
+    - key: B
+      text: BindException only, because MethodArgumentNotValidException is never thrown
+      correct: false
+      explanation: For @RequestBody specifically, MethodArgumentNotValidException is the exception thrown.
+    - key: C
+      text: HttpMessageNotReadableException
+      correct: false
+      explanation: That indicates unreadable or malformed JSON before validation runs.
+    - key: D
+      text: ConstraintViolationException only
+      correct: false
+      explanation: ConstraintViolationException appears for method-level validation, not @Valid request bodies.
+
+- topicSlug: global-exception-handling
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What is the role of @RestControllerAdvice in a Spring MVC application?
+  explanation: >-
+    @RestControllerAdvice marks a class as a global exception handler across controllers and combines @ControllerAdvice
+    with @ResponseBody so handler return values are serialized as the response body.
+  options:
+    - key: A
+      text: >-
+        It centralizes @ExceptionHandler methods applied to controllers and serializes returned error objects as JSON
+      correct: true
+      explanation: Controller advice handles exceptions globally and @ResponseBody writes returned objects.
+    - key: B
+      text: >-
+        It validates request bodies before controllers execute
+      correct: false
+      explanation: Validation happens through Bean Validation integration during argument resolution.
+    - key: C
+      text: >-
+        It replaces DispatcherServlet with a global error controller
+      correct: false
+      explanation: Exception resolvers within DispatcherServlet consult controller advice; the servlet is not replaced.
+    - key: D
+      text: >-
+        It configures CORS for all controllers automatically
+      correct: false
+      explanation: CORS is configured separately via @CrossOrigin or CorsConfigurationSource.
+
+- topicSlug: global-exception-handling
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    When several @ExceptionHandler methods could match a thrown exception, Spring selects the handler whose exception
+    type is most specific.
+  explanation: >-
+    ExceptionHandlerExceptionResolver computes the exception type depth for each candidate and picks the closest match.
+    More specific handlers win over handlers for broad types like Exception.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Specificity, not declaration order, decides between matching handlers.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Spring uses exception hierarchy depth to pick the most specific handler.
+
+- topicSlug: global-exception-handling
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    When ResourceNotFoundException is thrown, clients receive this JSON body but with HTTP status 200 OK. What is the
+    bug?
+  codeSnippet: |-
+    @RestControllerAdvice
+    public class ApiErrorHandler {
+        @ExceptionHandler(ResourceNotFoundException.class)
+        public Map<String, String> handleNotFound(ResourceNotFoundException ex) {
+            return Map.of("error", ex.getMessage());
+        }
+    }
+  explanation: >-
+    Returning a plain body from an @ExceptionHandler defaults to 200 OK. Add @ResponseStatus(HttpStatus.NOT_FOUND) to
+    the handler method or return ResponseEntity.status(HttpStatus.NOT_FOUND).body(...) so the status matches the error.
+  options:
+    - key: A
+      text: The handler is missing @ResponseStatus(HttpStatus.NOT_FOUND) or a 404 ResponseEntity
+      correct: true
+      explanation: Without an explicit status, the handler produces a 200 response.
+    - key: B
+      text: Map values cannot be serialized by Jackson
+      correct: false
+      explanation: Maps serialize fine; only the status code is wrong.
+    - key: C
+      text: "@ExceptionHandler methods must return void"
+      correct: false
+      explanation: Exception handlers may return bodies, ResponseEntity or view names.
+    - key: D
+      text: ResourceNotFoundException must extend Error rather than RuntimeException
+      correct: false
+      explanation: Exception inheritance does not set the HTTP status.
+
+- topicSlug: global-exception-handling
+  type: SCENARIO
+  difficulty: HARD
+  statement: >-
+    A controller declares @Validated on the class and @Min(1) @Max(100) on a @RequestParam int size. Which exception
+    does Spring Framework 6.1+ raise when a client sends size=0?
+  explanation: >-
+    Spring 6.1 introduced built-in method validation for controller method parameters, raising
+    HandlerMethodValidationException (and a 400 by default). ConstraintViolationException was the older outcome when
+    method validation was proxy-based via @Validated. With @Valid on a request body, the exception remains
+    MethodArgumentNotValidException.
+  options:
+    - key: A
+      text: HandlerMethodValidationException
+      correct: true
+      explanation: Spring 6.1+ reports direct controller parameter constraint violations with this exception.
+    - key: B
+      text: MethodArgumentNotValidException
+      correct: false
+      explanation: That exception is specific to @Valid @RequestBody / model attribute binding failures.
+    - key: C
+      text: HttpMessageNotReadableException
+      correct: false
+      explanation: The request has no body to deserialize; the query parameter is invalid.
+    - key: D
+      text: ConversionFailedException
+      correct: false
+      explanation: Conversion succeeded (0 is an int); the constraint failed afterwards.
+
+- topicSlug: declarative-rest-clients
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    Which annotation declares an HTTP GET exchange on a Spring HTTP Interface method?
+  explanation: >-
+    Spring Framework 6.1+ HTTP Interfaces use @HttpExchange as the general annotation and shortcuts like @GetExchange,
+    @PostExchange, @PutExchange and @DeleteExchange. @RequestMapping is for server-side controllers, not HTTP client
+    interfaces.
+  options:
+    - key: A
+      text: "@GetExchange"
+      correct: true
+      explanation: It maps an interface method to an HTTP GET request.
+    - key: B
+      text: "@GetMapping"
+      correct: false
+      explanation: "@GetMapping declares server controller endpoints, not HTTP Interface client methods."
+    - key: C
+      text: "@HttpClient"
+      correct: false
+      explanation: No such Spring annotation exists.
+    - key: D
+      text: "@RequestLine"
+      correct: false
+      explanation: That annotation comes from Feign or JAX-RS clients, not Spring HTTP Interfaces.
+
+- topicSlug: declarative-rest-clients
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    Spring HTTP Interface proxies can be created with HttpServiceProxyFactory using either a blocking RestClient
+    adapter or a reactive WebClient adapter.
+  explanation: >-
+    Annotated interfaces are turned into proxies by HttpServiceProxyFactory. RestClientAdapter provides blocking
+    calls; WebClientAdapter returns reactive types such as Mono and Flux. RestTemplateAdapter was also available in
+    Spring 6.0.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: The adapter choice determines whether the interface is blocking or reactive.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Both adapters exist and plug into the same proxy factory.
+
+- topicSlug: declarative-rest-clients
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    Calls through this HTTP Interface fail because the {id} URI variable cannot be expanded. What is missing?
+  codeSnippet: |-
+    @HttpExchange("/api/users")
+    public interface UserClient {
+        @GetExchange("/{id}")
+        UserDto findById(long id);
+    }
+  explanation: >-
+    The path template {id} needs a matching @PathVariable("id") on the method parameter so the HTTP Interface
+    machinery knows which argument fills the placeholder. Without it the id argument is treated as an unbound body
+    or unsupported parameter and the template cannot be resolved.
+  options:
+    - key: A
+      text: Annotate the id parameter with @PathVariable("id")
+      correct: true
+      explanation: The annotation links the method argument to the URI template variable.
+    - key: B
+      text: Annotate the parameter with @RequestBody
+      correct: false
+      explanation: A path variable is not a request body.
+    - key: C
+      text: Change @GetExchange to @HttpExchange(method = "GET")
+      correct: false
+      explanation: The exchange annotation is not the problem; the unbound argument is.
+    - key: D
+      text: Return ResponseEntity<UserDto> so the id is bound
+      correct: false
+      explanation: The return type does not affect argument binding.
+
+- topicSlug: declarative-rest-clients
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A team wants a blocking typed HTTP client interface for a Spring MVC application using Spring Framework 6.1+.
+    Which setup is appropriate?
+  explanation: >-
+    Declare an interface with @HttpExchange/@GetExchange methods, build a RestClient with the desired base URL, wrap it
+    with RestClientAdapter and create the client via HttpServiceProxyFactory.builder(adapter).build().createClient(...).
+    RestClient itself is the blocking synchronous client introduced in Spring 6.1.
+  options:
+    - key: A
+      text: >-
+        Use RestClientAdapter with HttpServiceProxyFactory and a RestClient
+      correct: true
+      explanation: RestClientAdapter bridges the blocking RestClient to the HTTP Interface proxy.
+    - key: B
+      text: >-
+        Use WebClientAdapter and block every request with Thread.sleep
+      correct: false
+      explanation: WebClient is reactive; for a blocking stack RestClientAdapter is the direct choice.
+    - key: C
+      text: >-
+        Annotate the interface with @RestController and inject it
+      correct: false
+      explanation: "@RestController creates server endpoints, not client proxies."
+    - key: D
+      text: >-
+        Implement the interface manually with RestTemplate and no annotations
+      correct: false
+      explanation: That works but is not a declarative HTTP Interface.
+
+- topicSlug: openapi-documentation
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    With springdoc-openapi-starter-webmvc-ui on the classpath, what are the default URLs for the OpenAPI document and
+    Swagger UI?
+  explanation: >-
+    By default springdoc exposes the OpenAPI JSON at /v3/api-docs and the Swagger UI at /swagger-ui.html, which
+    redirects to /swagger-ui/index.html. Both paths are configurable through springdoc properties.
+  options:
+    - key: A
+      text: "/v3/api-docs and /swagger-ui.html"
+      correct: true
+      explanation: Those are the springdoc defaults.
+    - key: B
+      text: "/api-docs and /docs"
+      correct: false
+      explanation: Those are not the defaults; /v3/api-docs and /swagger-ui.html are.
+    - key: C
+      text: "/openapi.json and /swagger"
+      correct: false
+      explanation: Those paths do not match springdoc defaults.
+    - key: D
+      text: "/actuator/openapi and /actuator/swagger"
+      correct: false
+      explanation: springdoc endpoints are separate from Actuator and use the paths in option A.
+
+- topicSlug: openapi-documentation
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    In springdoc, @Operation(summary = "...") describes an endpoint operation while @Schema(description = "...")
+    documents a model or field.
+  explanation: >-
+    @Operation enriches an endpoint in the generated OpenAPI operation object, and @Schema enriches model schemas and
+    properties. Both are Swagger annotations supported by springdoc.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Each annotation targets the corresponding part of the OpenAPI document.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: That is exactly their purpose.
+
+- topicSlug: openapi-documentation
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    Which annotation hides a controller or endpoint from the generated OpenAPI documentation in springdoc?
+  explanation: >-
+    io.swagger.v3.oas.annotations.Hidden on a class, method or field excludes it from the OpenAPI output. @Operation(hidden = true)
+    also hides an operation. @JsonIgnore affects JSON serialization, not API documentation.
+  options:
+    - key: A
+      text: "@Hidden"
+      correct: true
+      explanation: "@Hidden removes the annotated element from the OpenAPI document."
+    - key: B
+      text: "@JsonIgnore"
+      correct: false
+      explanation: It affects Jackson serialization, not springdoc generation.
+    - key: C
+      text: "@Deprecated"
+      correct: false
+      explanation: It marks an operation deprecated but still documents it.
+    - key: D
+      text: "@Profile(\"no-docs\")"
+      correct: false
+      explanation: Profiles control bean registration and do not hide endpoints from OpenAPI.

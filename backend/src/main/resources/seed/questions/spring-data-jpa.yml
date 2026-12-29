@@ -1,0 +1,438 @@
+- topicSlug: spring-data-repositories
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What does JpaRepository.save(entity) do when the entity's identifier is null versus already set?
+  explanation: >-
+    SimpleJpaRepository.save checks whether the entity is new. With a null id it calls EntityManager.persist; when
+    the id is present it calls EntityManager.merge, returning the managed merged instance.
+  options:
+    - key: A
+      text: >-
+        It persists the entity when the id is null and merges it when the id is set
+      correct: true
+      explanation: That is the new-versus-existing strategy used by SimpleJpaRepository.save.
+    - key: B
+      text: >-
+        It always issues an INSERT statement
+      correct: false
+      explanation: A non-null id triggers merge (select plus update/insert) rather than a plain persist.
+    - key: C
+      text: >-
+        It always executes an UPDATE followed by an INSERT
+      correct: false
+      explanation: persist does not update first, and merge does not blindly insert.
+    - key: D
+      text: >-
+        It throws an exception when the id is already set
+      correct: false
+      explanation: save is explicitly designed to handle both new and detached entities.
+
+- topicSlug: spring-data-repositories
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    Spring Data JPA repository proxies translate Jakarta Persistence exceptions into Spring's DataAccessException
+    hierarchy.
+  explanation: >-
+    PersistenceExceptionTranslationPostProcessor, applied to repository beans, converts provider exceptions such as
+    PersistenceException or ConstraintViolationException into DataAccessException subtypes. That keeps service code
+    independent of the persistence provider.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Exception translation is a core Spring Data repository feature.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Spring Data JPA wraps JPA exceptions in DataAccessException subclasses.
+
+- topicSlug: spring-data-repositories
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    How does getReferenceById(id) differ from findById(id) on a Spring Data JPA repository?
+  explanation: >-
+    findById executes a query immediately and returns Optional.empty when no row exists. getReferenceById returns a
+    lazy proxy without querying; accessing its state later triggers loading and throws EntityNotFoundException if
+    the row is missing. It is useful for setting foreign key associations without fetching the target.
+  options:
+    - key: A
+      text: >-
+        getReferenceById returns a lazy proxy and does not hit the database until the entity is accessed
+      correct: true
+      explanation: EntityManager.getReference defers loading and fails later if the row is absent.
+    - key: B
+      text: >-
+        getReferenceById always queries the database eagerly and returns Optional
+      correct: false
+      explanation: That describes findById, not getReferenceById.
+    - key: C
+      text: >-
+        getReferenceById caches the result in the second-level cache only
+      correct: false
+      explanation: getReference creates a proxy in the persistence context; it does not bypass first-level behavior.
+    - key: D
+      text: >-
+        getReferenceById returns null when the row is missing
+      correct: false
+      explanation: It returns a non-null proxy and throws on access when missing; findById returns Optional.empty.
+
+- topicSlug: entity-relationships
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What are the default fetch types for @ManyToOne and @OneToMany in Jakarta Persistence?
+  explanation: >-
+    @ManyToOne and @OneToOne default to FetchType.EAGER. @OneToMany and @ManyToMany default to FetchType.LAZY. Relying
+    on the eager default for @ManyToOne is a common source of extra queries, so explicit LAZY is usually preferred.
+  options:
+    - key: A
+      text: "@ManyToOne is EAGER; @OneToMany is LAZY"
+      correct: true
+      explanation: That is the JPA default for each mapping type.
+    - key: B
+      text: "@ManyToOne is LAZY; @OneToMany is EAGER"
+      correct: false
+      explanation: This reverses the defaults.
+    - key: C
+      text: "Both default to LAZY"
+      correct: false
+      explanation: "@ManyToOne defaults to EAGER."
+    - key: D
+      text: "Both default to EAGER"
+      correct: false
+      explanation: "@OneToMany defaults to LAZY."
+
+- topicSlug: entity-relationships
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    cascade = CascadeType.ALL on a relationship also enables orphanRemoval.
+  explanation: >-
+    CascadeType.ALL covers PERSIST, MERGE, REMOVE, REFRESH and DETACH. orphanRemoval is a separate attribute on
+    @OneToMany/@OneToOne that deletes children when they are removed from the collection; it is not implied by
+    CascadeType.ALL.
+  options:
+    - key: A
+      text: "True"
+      correct: false
+      explanation: CascadeType.ALL does not include orphanRemoval; it only covers the five cascade operation types.
+    - key: B
+      text: "False"
+      correct: true
+      explanation: orphanRemoval is a separate attribute that must be set explicitly on the association.
+
+- topicSlug: entity-relationships
+  type: FIND_BUG
+  difficulty: MEDIUM
+  statement: >-
+    Deleting a single OrderLine unexpectedly deletes its entire parent Order as well. What causes this?
+  codeSnippet: |-
+    @Entity
+    public class OrderLine {
+        @Id
+        @GeneratedValue
+        private Long id;
+
+        @ManyToOne(cascade = CascadeType.ALL)
+        @JoinColumn(name = "order_id")
+        private Order order;
+    }
+  explanation: >-
+    CascadeType.ALL includes REMOVE. Deleting an OrderLine cascades the remove operation to the parent Order
+    referenced by the line, deleting the order and potentially other lines through database cascades or JPA
+    constraints. Child-to-parent @ManyToOne associations should almost never cascade REMOVE.
+  options:
+    - key: A
+      text: >-
+        CascadeType.ALL includes REMOVE, so deleting the child cascades deletion to the parent
+      correct: true
+      explanation: REMOVE cascades along the association from OrderLine to Order.
+    - key: B
+      text: >-
+        @JoinColumn defaults to ON DELETE CASCADE
+      correct: false
+      explanation: JPA does not add database ON DELETE CASCADE by default.
+    - key: C
+      text: >-
+        @ManyToOne defaults to orphanRemoval = true
+      correct: false
+      explanation: orphanRemoval does not apply to @ManyToOne and defaults to false.
+    - key: D
+      text: >-
+        Deleting any entity always deletes its association targets
+      correct: false
+      explanation: Only configured cascade types propagate operations.
+
+- topicSlug: pagination-and-sorting
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about Page<T>, Slice<T> and List<T> repository return types are true? Select all that apply.
+  explanation: >-
+    Slice knows whether a next slice exists (typically by fetching size + 1 rows) without a count query. Page extends
+    Slice and adds total count queries. A plain List result has no paging metadata and loads all matching rows unless
+    a Pageable is also accepted, in which case Spring Data returns a List but still limited by the pageable.
+  options:
+    - key: A
+      text: "Page<T> extends Slice<T> and adds totalElements and totalPages"
+      correct: true
+      explanation: Page enriches Slice with totals obtained through a count query.
+    - key: B
+      text: "Slice<T> exposes hasNext() and can avoid executing a count query"
+      correct: true
+      explanation: A slice only needs to know if more results exist.
+    - key: C
+      text: "A repository method returning Page<T> executes an additional count query"
+      correct: true
+      explanation: The count query populates totalElements and totalPages.
+    - key: D
+      text: "Slice<T> always executes a count query just like Page<T>"
+      correct: false
+      explanation: Avoiding the count query is the reason to choose Slice over Page.
+    - key: E
+      text: "Returning List<T> with a Pageable parameter loads every matching row"
+      correct: false
+      explanation: A Pageable still limits query results with limit/offset; List simply carries no paging metadata.
+
+- topicSlug: pagination-and-sorting
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    PageRequest.of(0, 20) requests the first page of 20 items because page indexes in Spring Data are zero-based.
+  explanation: >-
+    Spring Data pagination is zero-based: page 0 is the first page and the offset is page * size. PageRequest.of(0, 20)
+    therefore uses offset 0 and limit 20.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Page indexes start at zero.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: A page number of 0 is valid and represents the first page.
+
+- topicSlug: pagination-and-sorting
+  type: CODE_OUTPUT
+  difficulty: EASY
+  statement: >-
+    What offset does this Pageable apply to the query?
+  codeSnippet: |-
+    Pageable pageable = PageRequest.of(1, 20, Sort.by("title").ascending());
+    long offset = pageable.getOffset();
+  explanation: >-
+    Spring Data page numbers are zero-based, so page index 1 is the second page. The offset is page * size = 1 * 20 = 20,
+    and the query returns 20 rows ordered by title.
+  options:
+    - key: A
+      text: "20"
+      correct: true
+      explanation: Offset equals page index multiplied by page size.
+    - key: B
+      text: "1"
+      correct: false
+      explanation: 1 is the page index, not the row offset.
+    - key: C
+      text: "21"
+      correct: false
+      explanation: Offset is page * size, not page + size.
+    - key: D
+      text: "40"
+      correct: false
+      explanation: 40 would be the offset for page index 2 with size 20.
+
+- topicSlug: derived-queries-and-jpql
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    Which statement is correct about a JPQL query such as select u from User u where u.email = :email?
+  explanation: >-
+    JPQL operates on entity names and persistent field names, not database table and column names. It is translated to
+    SQL by the persistence provider and is therefore portable across supported databases.
+  options:
+    - key: A
+      text: >-
+        It uses entity names and entity field names and is translated to SQL by the provider
+      correct: true
+      explanation: JPQL is an object-oriented query language over the entity model.
+    - key: B
+      text: >-
+        It uses database table names and column names directly
+      correct: false
+      explanation: That describes native SQL queries.
+    - key: C
+      text: >-
+        It bypasses the persistence context and always queries the database
+      correct: false
+      explanation: JPQL queries participate in the persistence context and can return managed entities.
+    - key: D
+      text: >-
+        It can only return scalar counts, not entities
+      correct: false
+      explanation: JPQL can select entities, constructor expressions, scalars and more.
+
+- topicSlug: derived-queries-and-jpql
+  type: TRUE_FALSE
+  difficulty: EASY
+  statement: >-
+    A JPQL UPDATE or DELETE query method annotated with @Query requires @Modifying and an active transaction to execute.
+  explanation: >-
+    @Modifying tells Spring Data the query changes data, which is needed for bulk update/delete queries. Such methods
+    are not automatically transactional like simple CRUD methods, so @Transactional (or a surrounding transaction) is
+    required.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: "@Modifying plus a transaction is required for bulk JPQL modifications."
+    - key: B
+      text: "False"
+      correct: false
+      explanation: Without @Modifying Spring Data treats the query as a select and execution fails.
+
+- topicSlug: derived-queries-and-jpql
+  type: FIND_BUG
+  difficulty: HARD
+  statement: >-
+    This repository method logs a warning about applying pagination in memory and returns inconsistent page totals.
+    What is the underlying problem?
+  codeSnippet: |-
+    @Query("select o from Order o join fetch o.lines where o.status = :status")
+    Page<Order> findByStatus(@Param("status") Status status, Pageable pageable);
+  explanation: >-
+    Joining a to-many collection multiplies rows per Order, so SQL LIMIT cannot directly paginate distinct orders.
+    Hibernate 6 falls back to in-memory pagination (warning HHH90003004) and count queries can be wrong or fail.
+    Paginate entity ids with a separate query, then fetch collections for that page, or use @BatchSize to load lines.
+  options:
+    - key: A
+      text: >-
+        Fetch-joining a to-many collection with Pageable forces Hibernate to paginate in memory instead of in SQL
+      correct: true
+      explanation: Row multiplication makes SQL-level limit/offset invalid for the parent entities.
+    - key: B
+      text: >-
+        @Param names are ignored in @Query methods that use Pageable
+      correct: false
+      explanation: "@Param works normally; the fetch join is the problem."
+    - key: C
+      text: >-
+        Page cannot be returned from a @Query method
+      correct: false
+      explanation: Page is supported as long as pagination can be applied in SQL without collection fetch joins.
+    - key: D
+      text: >-
+        HHH90003004 is caused by a missing @Transactional on the repository method
+      correct: false
+      explanation: Read methods run in a transaction; the warning is about collection fetch with pagination.
+
+- topicSlug: specifications-and-criteria
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What is the main purpose of JpaSpecificationExecutor on a Spring Data JPA repository?
+  explanation: >-
+    JpaSpecificationExecutor adds methods such as findAll(Specification, Pageable) for building type-safe dynamic
+    queries with the Criteria API. Predicates can be composed conditionally with and/or, which is ideal for optional
+    search filters.
+  options:
+    - key: A
+      text: >-
+        To run type-safe dynamic queries composed from Criteria API predicates
+      correct: true
+      explanation: Specifications let you assemble predicates based on runtime filters.
+    - key: B
+      text: >-
+        To enable second-level caching on a repository
+      correct: false
+      explanation: Caching is configured on the entity/JPA provider, not through specifications.
+    - key: C
+      text: >-
+        To generate database migrations from repository methods
+      correct: false
+      explanation: Schema migrations are handled by Flyway or Liquibase.
+    - key: D
+      text: >-
+        To execute stored procedures with named parameters
+      correct: false
+      explanation: Stored procedures use @Procedure or EntityManager, not JpaSpecificationExecutor.
+
+- topicSlug: specifications-and-criteria
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A Specification builder adds a predicate only when each optional filter is non-null and returns cb.and(predicates).
+    When all filters are null, which rows match?
+  explanation: >-
+    cb.and() with an empty predicate array creates a conjunction with no restrictions, which evaluates to true for
+    every row. That is why the topic list endpoint returns the full catalog when no category, difficulty or search
+    filter is supplied.
+  options:
+    - key: A
+      text: Every row, because an empty conjunction is always true
+      correct: true
+      explanation: No predicate restricts the query, so all rows satisfy the specification.
+    - key: B
+      text: No rows, because an empty conjunction is false
+      correct: false
+      explanation: An empty conjunction is true; an empty disjunction would be false.
+    - key: C
+      text: An exception is thrown when cb.and() receives zero predicates
+      correct: false
+      explanation: CriteriaBuilder.and accepts an empty array and produces a conjunction.
+    - key: D
+      text: Only rows whose filter columns are NULL
+      correct: false
+      explanation: No IS NULL predicate is added; there is no restriction at all.
+
+- topicSlug: projections-and-dto-mapping
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    What is a benefit of a constructor-expression DTO projection such as select new com.example.dto.UserSummary(u.id,
+    u.username) from User u?
+  explanation: >-
+    The query selects only the required columns and instantiates a plain DTO directly, avoiding managed entity
+    hydration and lazy proxies. The DTO class must have a matching constructor, and JPQL needs its fully qualified name.
+  options:
+    - key: A
+      text: >-
+        Only selected columns are fetched and a plain DTO is returned without managed entity state
+      correct: true
+      explanation: That reduces data transfer and avoids entities leaking into the web layer.
+    - key: B
+      text: >-
+        It lets JPQL return entities that are detached automatically
+      correct: false
+      explanation: DTO projections do not return entities at all.
+    - key: C
+      text: >-
+        It executes the query without any SQL translation
+      correct: false
+      explanation: JPQL constructor expressions are still translated to SQL by the provider.
+    - key: D
+      text: >-
+        It removes the need for the DTO constructor
+      correct: false
+      explanation: The exact constructor is required for the expression to resolve.
+
+- topicSlug: projections-and-dto-mapping
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    Interface-based repository projections are backed by proxies, and closed projections can select only the columns
+    needed by the projection getters.
+  explanation: >-
+    Spring Data creates a JDK proxy implementing the projection interface and maps result columns to its getters.
+    For closed projections (no @Value SpEL), the query is optimized to select only the required columns.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Projection interfaces are proxies and closed projections optimize the selected columns.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: This is accurate behavior of interface projections in Spring Data JPA.

@@ -1,0 +1,128 @@
+- title: Spring Boot Essentials
+  slug: spring-boot-essentials
+  description: Container basics, dependency injection, bean lifecycle, auto-configuration and profiles in one focused revision quiz.
+  categorySlug: spring-boot-fundamentals
+  difficulty: null
+  questionCount: 15
+  timed: true
+  timeLimitSeconds: 900
+  topicSlugs:
+    - spring-ioc-container
+    - dependency-injection
+    - bean-lifecycle
+    - auto-configuration
+    - configuration-properties-profiles
+
+- title: Spring MVC and REST API Design
+  slug: mvc-rest-api-design
+  description: Request dispatch, HTTP semantics, validation, error handling and declarative clients.
+  categorySlug: spring-mvc-rest
+  difficulty: null
+  questionCount: 12
+  timed: true
+  timeLimitSeconds: 720
+  topicSlugs:
+    - spring-mvc-request-flow
+    - rest-controllers-and-http-semantics
+    - request-validation
+    - global-exception-handling
+
+- title: Spring Data JPA Repository Mastery
+  slug: jpa-repository-mastery
+  description: Repositories, entity relationships, pagination, JPQL, Specifications and projections.
+  categorySlug: spring-data-jpa
+  difficulty: null
+  questionCount: 10
+  timed: false
+  timeLimitSeconds: null
+  topicSlugs:
+    - spring-data-repositories
+    - entity-relationships
+    - pagination-and-sorting
+    - derived-queries-and-jpql
+    - specifications-and-criteria
+    - projections-and-dto-mapping
+
+- title: Hibernate Internals
+  slug: hibernate-internals
+  description: Persistence context, flushing, fetching strategies, N+1, caching and entity lifecycle callbacks.
+  categorySlug: hibernate
+  difficulty: null
+  questionCount: 10
+  timed: true
+  timeLimitSeconds: 600
+  topicSlugs:
+    - persistence-context-and-entity-states
+    - flushing-and-dirty-checking
+    - lazy-vs-eager-fetching
+    - n-plus-one-select-problem
+    - hibernate-caching
+    - hibernate-entity-lifecycle-and-callbacks
+
+- title: Spring Security Core Drill
+  slug: spring-security-core-drill
+  description: Filter chain, authentication architecture, SecurityContext, matchers, method security, passwords, CORS and CSRF.
+  categorySlug: spring-security
+  difficulty: null
+  questionCount: 20
+  timed: true
+  timeLimitSeconds: 1200
+  topicSlugs:
+    - spring-security-filter-chain
+    - authentication-architecture
+    - security-context-holder
+    - authorization-and-request-matchers
+    - method-security
+    - password-encoding-bcrypt
+    - cors-configuration
+    - csrf-protection
+
+- title: JWT Authentication Drill
+  slug: jwt-authentication-drill
+  description: Token structure, signing and verification, filter integration, refresh rotation and revocation trade-offs.
+  categorySlug: jwt-authentication
+  difficulty: null
+  questionCount: 10
+  timed: true
+  timeLimitSeconds: 600
+  topicSlugs:
+    - jwt-structure
+    - jwt-signing-and-validation
+    - jwt-authentication-filter
+    - refresh-token-rotation
+    - jwt-revocation-and-logout
+
+- title: Testing Toolbox
+  slug: testing-toolbox
+  description: JUnit 5, Mockito, test slices, MockMvc, Testcontainers and transaction boundaries.
+  categorySlug: testing
+  difficulty: null
+  questionCount: 10
+  timed: false
+  timeLimitSeconds: null
+  topicSlugs:
+    - junit5-and-mockito
+    - spring-boot-test-slices
+    - mockmvc-api-testing
+    - testcontainers-integration-tests
+    - testing-transactions-and-persistence
+
+- title: Mixed Spring Interview Sprint
+  slug: mixed-spring-interview-sprint
+  description: A timed 25-question random mix across every Spring topic, ideal for a final interview warm-up.
+  categorySlug: null
+  difficulty: null
+  questionCount: 25
+  timed: true
+  timeLimitSeconds: 1800
+  topicSlugs: []
+
+- title: Untimed Mixed Practice
+  slug: untimed-mixed-practice
+  description: A relaxed 20-question mixed set across the whole question bank with instant review after submission.
+  categorySlug: null
+  difficulty: null
+  questionCount: 20
+  timed: false
+  timeLimitSeconds: null
+  topicSlugs: []

@@ -1,0 +1,436 @@
+- topicSlug: junit5-and-mockito
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What does @ExtendWith(MockitoExtension.class) enable in a JUnit 5 test using @Mock and @InjectMocks?
+  explanation: >-
+    MockitoExtension initializes @Mock, @Spy, @Captor and @InjectMocks fields before each test and validates Mockito
+    usage (for example strict stubs) afterwards. It runs without starting a Spring context, keeping unit tests fast.
+  options:
+    - key: A
+      text: >-
+        It initializes Mockito annotations and injects mocks into @InjectMocks fields without a Spring context
+      correct: true
+      explanation: The extension manages mock lifecycle and injection per test method.
+    - key: B
+      text: >-
+        It starts a Spring Boot application context for dependency injection
+      correct: false
+      explanation: Spring tests use @SpringBootTest/@ExtendWith(SpringExtension.class); MockitoExtension is plain Mockito.
+    - key: C
+      text: >-
+        It runs tests against an in-memory database automatically
+      correct: false
+      explanation: Database setup is unrelated to MockitoExtension.
+    - key: D
+      text: >-
+        It replaces all constructors in production classes with mocks at compile time
+      correct: false
+      explanation: Mockito creates mocks at runtime; it does not transform production classes at compile time.
+
+- topicSlug: junit5-and-mockito
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    A Mockito spy wraps a real object and calls real methods by default, whereas a mock returns default values unless
+    stubbed.
+  explanation: >-
+    @Spy or Mockito.spy(realObject) delegates unstubbed calls to the real implementation, while retaining the ability to
+    verify interactions or stub selected methods. A @Mock has no real instance and returns null, zero/false or empty
+    collections for unstubbed methods.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Spies preserve real behavior unless explicitly stubbed; mocks do not.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: This is the fundamental difference between Mockito mocks and spies.
+
+- topicSlug: junit5-and-mockito
+  type: FIND_BUG
+  difficulty: EASY
+  statement: >-
+    This unit test throws a NullPointerException when stubbing repository.findById. Why is repository null?
+  codeSnippet: |-
+    class OrderServiceTest {
+        @Mock
+        private OrderRepository repository;
+
+        @InjectMocks
+        private OrderService service;
+
+        @Test
+        void findsOrder() {
+            when(repository.findById(1L)).thenReturn(Optional.of(new Order(1L)));
+            assertThat(service.findById(1L)).isPresent();
+        }
+    }
+  explanation: >-
+    JUnit 5 does not process Mockito annotations on its own. Without @ExtendWith(MockitoExtension.class) on the test
+    class (or a manual MockitoAnnotations.openMocks(this) call), @Mock fields stay null and @InjectMocks is never
+    performed.
+  options:
+    - key: A
+      text: The test class is missing @ExtendWith(MockitoExtension.class)
+      correct: true
+      explanation: The Mockito extension initializes @Mock and @InjectMocks fields.
+    - key: B
+      text: "@InjectMocks cannot inject a repository into a service"
+      correct: false
+      explanation: "@InjectMocks supports constructor injection of declared @Mock fields."
+    - key: C
+      text: repository.findById returns a primitive so it cannot be stubbed
+      correct: false
+      explanation: The return type is Optional, which is stubbable.
+    - key: D
+      text: Mockito requires @SpringBootTest on every unit test
+      correct: false
+      explanation: Mockito unit tests intentionally do not need a Spring context.
+
+- topicSlug: spring-boot-test-slices
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about @WebMvcTest are correct? Select all that apply.
+  explanation: >-
+    @WebMvcTest is a test slice that auto-configures Spring MVC infrastructure (MockMvc, message converters, validation,
+    controller advice, security when present) and scans web components such as @Controller, @RestController and
+    @ControllerAdvice. It does not scan @Service or @Repository beans, so those collaborators are mocked with
+    @MockitoBean (or @MockBean in older code).
+  options:
+    - key: A
+      text: "It auto-configures MockMvc for testing controllers without starting the full application context"
+      correct: true
+      explanation: MockMvc and MVC infrastructure are part of the slice.
+    - key: B
+      text: "It scans @RestController and @ControllerAdvice classes but not @Service or @Repository classes"
+      correct: true
+      explanation: Only web-layer components are included in the slice.
+    - key: C
+      text: "Service dependencies of controllers should be replaced with @MockitoBean in @WebMvcTest"
+      correct: true
+      explanation: Since services are not scanned, test doubles are declared for controller collaborators.
+    - key: D
+      text: "It loads the full JPA/Hibernate stack so tests can run repository queries"
+      correct: false
+      explanation: Repository/JPA components are excluded; use @DataJpaTest or @SpringBootTest for persistence.
+    - key: E
+      text: "It requires a running MySQL database"
+      correct: false
+      explanation: "@WebMvcTest does not create datasource/JPA beans, so no database is needed."
+
+- topicSlug: spring-boot-test-slices
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    @DataJpaTest is transactional by default and rolls back each test method, and it can be pointed at a real MySQL
+    Testcontainer with @AutoConfigureTestDatabase(replace = NONE) and @ServiceConnection.
+  explanation: >-
+    The JPA slice wraps tests in a transaction that is rolled back afterwards. By default it tries to replace the
+    datasource with an embedded database; replace = NONE keeps the Testcontainers datasource so Flyway migrations and
+    real MySQL behavior are exercised.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Transactional rollback and real-container opt-out are standard @DataJpaTest features.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: "@DataJpaTest is rollback-transactional and supports replace = NONE with Testcontainers."
+
+- topicSlug: spring-boot-test-slices
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A test suite has ten @SpringBootTest classes with identical configuration and properties. Every class is annotated
+    with @DirtiesContext(classMode = AFTER_CLASS). What is the impact on test time?
+  explanation: >-
+    Spring Test caches application contexts keyed by configuration, profiles, properties and customizers, so identical
+    tests normally reuse one context. @DirtiesContext closes and removes the context after each class, forcing a full
+    context restart and Testcontainer/connection-pool work for the next class. Use it only when a test actually mutates
+    context state that must not leak.
+  options:
+    - key: A
+      text: >-
+        The context cache is defeated, so the application context restarts for every class and tests run much slower
+      correct: true
+      explanation: "@DirtiesContext evicts the cached context, forcing full re-creation."
+    - key: B
+      text: >-
+        Nothing changes because context caching ignores @DirtiesContext
+      correct: false
+      explanation: Evicting the cached context is exactly what @DirtiesContext does.
+    - key: C
+      text: >-
+        Test execution becomes faster because contexts are smaller
+      correct: false
+      explanation: Context startup typically dominates Spring integration test time, so restarts make it slower.
+    - key: D
+      text: >-
+        Only JUnit test method order changes
+      correct: false
+      explanation: "@DirtiesContext affects the Spring TestContext cache, not JUnit ordering."
+
+- topicSlug: mockmvc-api-testing
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    Which MockMvc assertion chain verifies a 200 response whose JSON body has content[0].slug equal to spring-ioc-container?
+  explanation: >-
+    MockMvcResultMatchers provides status().isOk(), jsonPath("$.content[0].slug").value("spring-ioc-container") using
+    JsonPath expressions, and content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON) for content type checks.
+  options:
+    - key: A
+      text: >-
+        andExpect(status().isOk()).andExpect(jsonPath("$.content[0].slug").value("spring-ioc-container"))
+      correct: true
+      explanation: status() and jsonPath() are the standard MockMvc result matchers.
+    - key: B
+      text: >-
+        andExpect(response().body("content[0].slug").equals("spring-ioc-container"))
+      correct: false
+      explanation: There is no response() matcher in MockMvc; jsonPath is the JSON assertion API.
+    - key: C
+      text: >-
+        andReturn().getResponse().getStatus() == 200 only
+      correct: false
+      explanation: That manually inspects the response without using andExpect matchers and does not check JSON.
+    - key: D
+      text: >-
+        andExpect(content().string("spring-ioc-container"))
+      correct: false
+      explanation: content().string expects the entire body to equal that string, not a nested JSON field.
+
+- topicSlug: mockmvc-api-testing
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    MockMvcBuilders.standaloneSetup(controller) registers controller advice and validators only when explicitly
+    configured, whereas webAppContextSetup(context) uses the full Spring MVC configuration including filters.
+  explanation: >-
+    standaloneSetup builds a minimal MockMvc with the given controllers and default argument resolvers/converters; you
+    add validators or advice with setControllerAdvice/setValidator. webAppContextSetup uses the WebApplicationContext,
+    picking up registered MVC configuration and filter chain (including Spring Security filters), making it better for
+    integration-style controller tests.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Standalone setup is explicit and minimal; webAppContextSetup uses the real MVC context.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: That accurately describes the difference between the two MockMvc setup modes.
+
+- topicSlug: mockmvc-api-testing
+  type: FIND_BUG
+  difficulty: EASY
+  statement: >-
+    This MockMvc test for a JSON @RequestBody endpoint fails with 415 Unsupported Media Type. What is missing?
+  codeSnippet: |-
+    mockMvc.perform(post("/api/topics")
+            .content("{\"title\":\"Caching\",\"slug\":\"caching\"}"))
+        .andExpect(status().isCreated());
+  explanation: >-
+    Without a Content-Type header, the request has no media type (or is treated as application/octet-stream), so
+    Spring MVC cannot choose Jackson's MappingJackson2HttpMessageConverter to read the @RequestBody and responds 415.
+    Add .contentType(MediaType.APPLICATION_JSON).
+  options:
+    - key: A
+      text: The request is missing .contentType(MediaType.APPLICATION_JSON)
+      correct: true
+      explanation: The Content-Type header tells Spring which HttpMessageConverter can read the JSON body.
+    - key: B
+      text: MockMvc cannot send JSON strings as content
+      correct: false
+      explanation: MockMvc sends JSON via .content(json) once the content type is declared.
+    - key: C
+      text: The endpoint must be annotated with @PostMapping(consumes = "text/plain")
+      correct: false
+      explanation: JSON endpoints consume application/json; forcing text/plain would break Jackson deserialization.
+    - key: D
+      text: .andExpect(status().isCreated()) must be replaced with isOk() for POST
+      correct: false
+      explanation: 201 Created is valid; the failure is 415 before handler execution.
+
+- topicSlug: testcontainers-integration-tests
+  type: MULTIPLE_SELECT
+  difficulty: MEDIUM
+  statement: >-
+    Which statements about using Testcontainers for integration tests in Spring Boot 3 are correct? Select all that
+    apply.
+  explanation: >-
+    Testcontainers starts real Docker containers, so tests run against the same database engine and version as
+    production. Static containers can be started once per JVM and shared across tests. Spring Boot 3.1+ @ServiceConnection
+    reads connection details from the container bean and creates a ConnectionDetails bean automatically, replacing the
+    datasource URL/username/password. Docker (or a compatible runtime) is still required.
+  options:
+    - key: A
+      text: "Testcontainers runs a real database in Docker, exercising the production SQL dialect and constraints"
+      correct: true
+      explanation: Real database containers catch dialect, constraint and migration issues that H2 may miss.
+    - key: B
+      text: "A static container started once can be shared by all integration tests in the same JVM"
+      correct: true
+      explanation: Sharing avoids repeated startup cost while Ryuk cleans up at JVM exit.
+    - key: C
+      text: "With Spring Boot 3.1+, @ServiceConnection on the container bean auto-configures the datasource connection details"
+      correct: true
+      explanation: Boot inspects container connection details without manual @DynamicPropertySource.
+    - key: D
+      text: "Testcontainers works without any container runtime because it simulates databases in memory"
+      correct: false
+      explanation: A Docker-compatible container runtime is required; Testcontainers does not emulate a database.
+    - key: E
+      text: "Running every single test method with a new container is recommended for speed"
+      correct: false
+      explanation: Starting a container per test method is slow; reuse a container across the suite.
+
+- topicSlug: testcontainers-integration-tests
+  type: MULTIPLE_CHOICE
+  difficulty: EASY
+  statement: >-
+    What does Spring Boot's @ServiceConnection annotation do on a Testcontainers container bean?
+  explanation: >-
+    @ServiceConnection on a static container bean (MySQLContainer, PostgreSQLContainer, KafkaContainer, etc.) makes
+    Spring Boot create the matching ConnectionDetails bean from the container's host, port, database and credentials,
+    so the regular auto-configuration wires the DataSource without @DynamicPropertySource properties.
+  options:
+    - key: A
+      text: >-
+        It derives Spring Boot connection details from the container and auto-configures the corresponding client
+      correct: true
+      explanation: Boot's connection details mechanism replaces manual dynamic property registration.
+    - key: B
+      text: >-
+        It starts the Docker container before each test method and stops it after
+      correct: false
+      explanation: Container lifecycle is controlled by Testcontainers (static singleton or @Container); @ServiceConnection only supplies connection details.
+    - key: C
+      text: >-
+        It replaces the container with an embedded H2 database
+      correct: false
+      explanation: "@ServiceConnection connects to the container, not an embedded replacement."
+    - key: D
+      text: >-
+        It configures Flyway to skip migrations on the container
+      correct: false
+      explanation: Flyway runs normally against the container unless disabled in test properties.
+
+- topicSlug: testcontainers-integration-tests
+  type: SCENARIO
+  difficulty: MEDIUM
+  statement: >-
+    A project's integration tests currently start a fresh MySQL container inside each of 20 test classes, making CI
+    slow. The classes share the same Spring context configuration. What is the best optimization?
+  explanation: >-
+    Start the container once as a static singleton (for example a static block in a shared test configuration imported
+    by tests) and expose it as a @ServiceConnection bean. Combined with Spring's context caching and without
+    @DirtiesContext between classes, all tests reuse one container and ideally one context. Test isolation should come
+    from transactions or explicit cleanup, not new containers per class.
+  options:
+    - key: A
+      text: >-
+        Share one static container via @ServiceConnection and avoid @DirtiesContext so the Spring context is reused
+      correct: true
+      explanation: Container startup and context refresh are the expensive parts; both can be amortized.
+    - key: B
+      text: >-
+        Replace MySQL with in-memory H2 for all tests, regardless of SQL dialect differences
+      correct: false
+      explanation: H2 is faster but does not test MySQL-specific migrations and SQL, reducing integration confidence.
+    - key: C
+      text: >-
+        Add @DirtiesContext to every test class so contexts do not interfere
+      correct: false
+      explanation: "@DirtiesContext restarts contexts and makes the suite even slower."
+    - key: D
+      text: >-
+        Disable Docker and run tests only at build time on production
+      correct: false
+      explanation: Skipping integration tests hides failures rather than optimizing them.
+
+- topicSlug: testing-transactions-and-persistence
+  type: MULTIPLE_CHOICE
+  difficulty: MEDIUM
+  statement: >-
+    Inside a @DataJpaTest, after repository.save(entity), why might raw JDBC or JdbcTemplate not see the new row until
+    you flush?
+  explanation: >-
+    save() with a generated id typically persists the managed entity; Hibernate schedules the INSERT and normally defers
+    SQL execution until flush/commit. Within the test transaction, call TestEntityManager.flush() or entityManager.flush()
+    to send pending SQL before querying through JdbcTemplate or checking constraints.
+  options:
+    - key: A
+      text: Hibernate delays the INSERT until the persistence context is flushed
+      correct: true
+      explanation: Write-behind flushing batches SQL and executes at flush or commit time.
+    - key: B
+      text: repository.save never writes to the database in tests
+      correct: false
+      explanation: save persists the entity; the SQL is simply deferred until flush.
+    - key: C
+      text: "@DataJpaTest disables SQL execution"
+      correct: false
+      explanation: The slice uses a real EntityManager against a database; it only rolls back afterwards.
+    - key: D
+      text: JdbcTemplate runs in a separate transaction that cannot see uncommitted data
+      correct: false
+      explanation: JdbcTemplate participates in the same test transaction when using the test DataSource; the issue is unflushed pending SQL.
+
+- topicSlug: testing-transactions-and-persistence
+  type: TRUE_FALSE
+  difficulty: MEDIUM
+  statement: >-
+    The persistence context's first-level cache can make a test pass or hide bugs if the test never flushes and clears
+    the EntityManager before asserting SQL behavior.
+  explanation: >-
+    Repeated findById calls return the cached managed instance without a query, and entity state modified in memory is
+    not sent until flush. Tests that assert generated SQL, database defaults, or refreshed state should flush pending
+    changes and clear the persistence context (or use a fresh EntityManager) so assertions exercise the database.
+  options:
+    - key: A
+      text: "True"
+      correct: true
+      explanation: Flushing and clearing exposes stale assumptions about persistence context caching.
+    - key: B
+      text: "False"
+      correct: false
+      explanation: The first-level cache is exactly why flush/clear is important when testing persistence behavior.
+
+- topicSlug: testing-transactions-and-persistence
+  type: SCENARIO
+  difficulty: HARD
+  statement: >-
+    A service method is @Transactional(readOnly = true) and loads an Order, then a controller maps its lazy lines outside
+    the transaction. In production this throws LazyInitializationException, but a @SpringBootTest test annotated with
+    @Transactional at class level passes. Why does the test pass?
+  explanation: >-
+    The test's transaction wraps the entire test method, including the controller mapping call, so the EntityManager
+    stays open and lazy loading succeeds. Production closes the service transaction before controller mapping. To
+    reproduce production boundaries, remove class-level @Transactional from the test (clean up data explicitly) or
+    execute the call in a non-transactional test boundary, keeping the service transaction inside the service.
+  options:
+    - key: A
+      text: >-
+        The test's own transaction keeps the persistence context open during controller mapping, masking the production boundary
+      correct: true
+      explanation: A class-level @Transactional test merges the service transaction with the test transaction.
+    - key: B
+      text: >-
+        @SpringBootTest automatically enables Open Session In View in tests only
+      correct: false
+      explanation: The open EntityManager comes from the test-managed transaction itself.
+    - key: C
+      text: >-
+        LazyInitializationException never occurs in tests because H2 behaves differently
+      correct: false
+      explanation: The exception depends on session lifecycle, not database vendor.
+    - key: D
+      text: >-
+        readOnly = true disables lazy loading in production only
+      correct: false
+      explanation: Read-only affects dirty checking/flush mode, not whether the session remains open after the transaction.
