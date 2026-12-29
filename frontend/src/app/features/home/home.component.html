@@ -1,0 +1,62 @@
+<section
+  class="animate-fade-up relative overflow-hidden rounded-2xl bg-slate-950 text-white shadow-lift ring-1 ring-slate-900"
+>
+  <div
+    class="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-indigo-600/30 blur-3xl"
+  ></div>
+  <div
+    class="pointer-events-none absolute -bottom-32 left-1/3 h-64 w-64 rounded-full bg-sky-500/10 blur-3xl"
+  ></div>
+
+  <div class="relative px-6 py-10 sm:px-10 sm:py-12 lg:px-12">
+    <div class="max-w-3xl">
+      <span class="badge bg-white/10 text-indigo-200 ring-1 ring-inset ring-white/15">
+        <app-icon name="sparkles" [size]="14" />
+        Spring Boot · JPA · Hibernate · Security
+      </span>
+      <h1 class="mt-5 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
+        Revise Spring with precision,
+        <span class="text-indigo-300">not long tutorials.</span>
+      </h1>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+        SpringMaster is your personal revision workspace: concise topic sheets, real diagrams,
+        interactive quizzes, code challenges and interview drills — with progress tracking that shows
+        exactly what to review next.
+      </p>
+      <div class="mt-7 flex flex-wrap gap-2 text-xs font-medium text-slate-300">
+        @for (chip of chips; track chip) {
+          <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1.5">{{ chip }}</span>
+        }
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="mt-10">
+  <div class="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">
+        Platform modules
+      </p>
+      <h2 class="mt-1 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+        Everything you need for a revision pass
+      </h2>
+    </div>
+    <p class="text-sm text-slate-500">Short sessions. Concrete feedback. Clear next steps.</p>
+  </div>
+
+  <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    @for (module of modules; track module.title) {
+      <article class="card flex flex-col p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+        <div class="flex items-center justify-between gap-3">
+          <span [class]="module.iconClass">
+            <app-icon [name]="module.icon" [size]="20" />
+          </span>
+          <span class="badge bg-slate-100 text-slate-600">{{ module.tag }}</span>
+        </div>
+        <h3 class="mt-4 text-base font-semibold text-slate-900">{{ module.title }}</h3>
+        <p class="mt-1.5 text-sm leading-relaxed text-slate-600">{{ module.description }}</p>
+      </article>
+    }
+  </div>
+</section>
