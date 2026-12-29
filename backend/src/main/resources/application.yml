@@ -17,6 +17,11 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    web:
+      pageable:
+        default-page-size: 12
+        max-page-size: 50
   jackson:
     default-property-inclusion: non_null
     serialization:
