@@ -311,7 +311,7 @@
         flowchart TD
           A["TopicRepository.findByCategorySlugAndDifficulty(...)"] --> B{"Query lookup"}
           B -->|derived| C["QueryDerivation: parse method name into JPQL with joins"]
-          B -->|@Query JPQL| D["Parse JPQL against entity model"]
+          B -->|"@Query JPQL"| D["Parse JPQL against entity model"]
           B -->|nativeQuery| E["Use raw SQL directly"]
           C --> F["Hibernate builds SQL for MySQL dialect"]
           D --> F

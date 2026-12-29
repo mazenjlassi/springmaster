@@ -92,7 +92,7 @@
             P --> T1["TopicService target"]
           end
           subgraph Internal["Call from inside TopicService"]
-            T1 -->|this.loadTopic() bypasses proxy| T2["loadTopic runs without advice"]
+            T1 -->|"this.loadTopic() bypasses proxy"| T2["loadTopic runs without advice"]
           end
           P -.->|"@Around: pjp.proceed()"| T1
           P --> C["No cache hit? proceed to target"]
