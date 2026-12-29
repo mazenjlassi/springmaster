@@ -264,10 +264,20 @@
                   }
                 </div>
               </div>
-              <span class="badge w-fit shrink-0 bg-slate-100 text-slate-600">
-                <app-icon name="diagram" [size]="13" />
-                {{ diagramTypeLabel(diagram.diagramType) }}
-              </span>
+              <div class="flex w-fit shrink-0 flex-wrap items-center gap-2">
+                <span class="badge bg-slate-100 text-slate-600">
+                  <app-icon name="diagram" [size]="13" />
+                  {{ diagramTypeLabel(diagram.diagramType) }}
+                </span>
+                <a
+                  [routerLink]="['/diagrams', diagram.id]"
+                  class="btn-ghost px-2.5 py-1.5 text-xs"
+                  aria-label="Open diagram in viewer"
+                >
+                  <app-icon name="expand" [size]="14" />
+                  Open in viewer
+                </a>
+              </div>
             </div>
             <app-diagram-view [code]="diagram.mermaidCode" />
           </article>

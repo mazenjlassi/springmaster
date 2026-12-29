@@ -17,12 +17,12 @@ describe('ShellComponent', () => {
 
     expect(element.textContent).toContain('SpringMaster');
     expect(element.querySelectorAll('aside nav li').length).toBe(8);
-    expect(element.querySelectorAll('aside nav a').length).toBe(2);
-    expect(element.querySelectorAll('aside nav [aria-disabled="true"]').length).toBe(6);
+    expect(element.querySelectorAll('aside nav a').length).toBe(3);
+    expect(element.querySelectorAll('aside nav [aria-disabled="true"]').length).toBe(5);
     const links = Array.from(element.querySelectorAll('aside nav a')).map((link) =>
       link.getAttribute('href'),
     );
-    expect(links).toEqual(['/', '/topics']);
+    expect(links).toEqual(['/', '/topics', '/diagrams']);
   });
 
   it('opens and closes the mobile sidebar', () => {

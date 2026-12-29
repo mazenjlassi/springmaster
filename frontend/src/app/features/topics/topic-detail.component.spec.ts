@@ -144,6 +144,9 @@ describe('TopicDetailComponent', () => {
     expect(diagramCards[1].textContent).toContain('Login sequence');
     expect(diagramCards[1].textContent).toContain('Sequence diagram');
     expect(diagramCards[0].querySelector('[data-test="mermaid"]')).not.toBeNull();
+    expect(
+      diagramCards[0].querySelector('a[aria-label="Open diagram in viewer"]')?.getAttribute('href'),
+    ).toBe('/diagrams/21');
     expect(mermaid.render).toHaveBeenCalledWith(TOPIC.diagrams[0].mermaidCode);
     expect(mermaid.render).toHaveBeenCalledWith(TOPIC.diagrams[1].mermaidCode);
   }));

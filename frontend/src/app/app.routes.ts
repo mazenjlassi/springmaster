@@ -12,6 +12,22 @@ export const routes: Routes = [
         loadComponent: () => import('./features/home/home.component').then((m) => m.HomeComponent),
       },
       {
+        path: 'diagrams',
+        title: 'Diagrams — SpringMaster',
+        loadComponent: () =>
+          import('./features/diagrams/diagram-viewer.component').then(
+            (m) => m.DiagramViewerComponent,
+          ),
+      },
+      {
+        path: 'diagrams/:id',
+        title: 'Diagram viewer — SpringMaster',
+        loadComponent: () =>
+          import('./features/diagrams/diagram-viewer.component').then(
+            (m) => m.DiagramViewerComponent,
+          ),
+      },
+      {
         path: 'topics',
         title: 'Topics — SpringMaster',
         loadComponent: () =>

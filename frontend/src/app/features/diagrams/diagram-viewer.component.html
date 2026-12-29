@@ -1,0 +1,406 @@
+<div
+  class="animate-fade-up"
+  [ngClass]="fullscreen() ? 'fixed inset-0 z-50 overflow-y-auto bg-slate-100 p-3 sm:p-5' : ''"
+>
+  @if (!fullscreen()) {
+    <header class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-600">
+          Visual library
+        </p>
+        <h1 class="page-title mt-1">Diagrams</h1>
+        <p class="page-subtitle">
+          Architecture, request flows and state machines rendered from Mermaid — zoom, pan, go
+          fullscreen and step through related diagrams.
+        </p>
+      </div>
+      @if (!loading() && !failed()) {
+        <span class="badge w-fit shrink-0 bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
+          <app-icon name="diagram" [size]="14" />
+          {{ filtered().length }} of {{ diagrams().length }} diagrams
+        </span>
+      }
+    </header>
+  }
+
+  @if (loading()) {
+    <div
+      class="mt-5 grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]"
+      aria-label="Loading diagrams"
+    >
+      <div class="card animate-pulse p-4">
+        <div class="h-9 w-full rounded-lg bg-slate-200"></div>
+        <div class="mt-3 h-9 w-full rounded-lg bg-slate-100"></div>
+        <div class="mt-4 space-y-3">
+          @for (placeholder of [1, 2, 3, 4]; track placeholder) {
+            <div>
+              <div class="h-3 w-1/3 rounded bg-slate-100"></div>
+              <div class="mt-2 h-4 w-4/5 rounded bg-slate-200"></div>
+            </div>
+          }
+        </div>
+      </div>
+      <div class="card animate-pulse p-5">
+        <div class="h-5 w-24 rounded-full bg-slate-100"></div>
+        <div class="mt-3 h-6 w-2/3 rounded bg-slate-200"></div>
+        <div class="mt-2 h-3 w-5/6 rounded bg-slate-100"></div>
+        <div class="mt-6 h-[420px] rounded-xl bg-slate-100"></div>
+      </div>
+    </div>
+  } @else if (failed()) {
+    <div class="card mt-5 flex flex-col items-center gap-3 px-6 py-14 text-center" role="alert">
+      <span class="flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+        <app-icon name="alert" [size]="22" />
+      </span>
+      <h2 class="text-base font-semibold text-slate-900">Could not load the diagram catalog</h2>
+      <p class="max-w-md text-sm text-slate-500">
+        The API did not respond. Check that the backend is running on port 8080, then try again.
+      </p>
+      <button type="button" class="btn-primary mt-1" (click)="load()">
+        <app-icon name="refresh" [size]="16" />
+        Try again
+      </button>
+    </div>
+  } @else if (diagrams().length === 0) {
+    <div class="card mt-5 flex flex-col items-center gap-3 px-6 py-14 text-center">
+      <span class="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+        <app-icon name="diagram" [size]="22" />
+      </span>
+      <h2 class="text-base font-semibold text-slate-900">No diagrams available yet</h2>
+      <p class="max-w-md text-sm text-slate-500">
+        Once topics with diagrams are seeded, they will appear in this visual library.
+      </p>
+      <button type="button" class="btn-secondary mt-1" (click)="load()">
+        <app-icon name="refresh" [size]="16" />
+        Reload
+      </button>
+    </div>
+  } @else {
+    <div
+      class="mt-5 grid gap-5"
+      [ngClass]="fullscreen() ? 'grid-cols-1' : 'lg:grid-cols-[320px_minmax(0,1fr)]'"
+    >
+      @if (!fullscreen()) {
+        <aside class="card flex flex-col overflow-hidden" aria-label="Diagram catalog">
+          <div class="space-y-3 border-b border-slate-100 p-4">
+            <label class="relative block">
+              <span class="sr-only">Search diagrams</span>
+              <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                <app-icon name="search" [size]="17" />
+              </span>
+              <input
+                type="search"
+                [value]="search()"
+                (input)="onSearch($event)"
+                placeholder="Search title, topic or category…"
+                aria-label="Search diagrams"
+                class="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </label>
+
+            <div>
+              <label for="diagram-category-filter" class="sr-only">Filter by category</label>
+              <select
+                id="diagram-category-filter"
+                [value]="category()"
+                (change)="onCategoryChange($event)"
+                aria-label="Filter by category"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              >
+                <option value="">All categories</option>
+                @for (option of categories(); track option.slug) {
+                  <option [value]="option.slug">{{ option.name }}</option>
+                }
+              </select>
+            </div>
+
+            <div>
+              <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                Diagram type
+              </p>
+              <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by diagram type">
+                <button
+                  type="button"
+                  [attr.aria-pressed]="type() === ''"
+                  (click)="setType('')"
+                  class="rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset transition"
+                  [ngClass]="
+                    type() === ''
+                      ? 'bg-indigo-600 text-white ring-indigo-600'
+                      : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'
+                  "
+                >
+                  All types
+                </button>
+                @for (option of types(); track option.value) {
+                  <button
+                    type="button"
+                    [attr.aria-pressed]="type() === option.value"
+                    (click)="setType(option.value)"
+                    class="rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset transition"
+                    [ngClass]="
+                      type() === option.value
+                        ? 'bg-indigo-600 text-white ring-indigo-600'
+                        : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50'
+                    "
+                  >
+                    {{ option.label }}
+                  </button>
+                }
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <span class="text-xs text-slate-500" aria-live="polite">
+                Showing {{ filtered().length }} of {{ diagrams().length }}
+              </span>
+              @if (hasFilters()) {
+                <button
+                  type="button"
+                  class="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                  (click)="clearFilters()"
+                >
+                  Clear filters
+                </button>
+              }
+            </div>
+          </div>
+
+          @if (filtered().length === 0) {
+            <div class="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <span class="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                <app-icon name="search" [size]="18" />
+              </span>
+              <p class="text-sm font-semibold text-slate-800">No diagrams match these filters</p>
+              <p class="text-xs text-slate-500">Try a broader search or clear the filters.</p>
+            </div>
+          } @else {
+            <ul class="max-h-80 divide-y divide-slate-100 overflow-y-auto lg:max-h-[calc(100vh-330px)]">
+              @for (diagram of filtered(); track diagram.id) {
+                <li>
+                  <button
+                    type="button"
+                    (click)="select(diagram)"
+                    [attr.aria-current]="selected()?.id === diagram.id ? 'true' : null"
+                    class="block w-full border-l-2 px-4 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+                    [ngClass]="
+                      selected()?.id === diagram.id
+                        ? 'border-indigo-600 bg-indigo-50/70'
+                        : 'border-transparent hover:bg-slate-50'
+                    "
+                  >
+                    <span class="flex items-center gap-2">
+                      <span class="badge bg-slate-100 text-slate-600">
+                        {{ typeLabel(diagram.diagramType) }}
+                      </span>
+                      <span class="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                        {{ diagram.categoryName }}
+                      </span>
+                    </span>
+                    <span
+                      class="mt-1.5 block text-sm font-semibold"
+                      [class.text-indigo-700]="selected()?.id === diagram.id"
+                      [class.text-slate-900]="selected()?.id !== diagram.id"
+                    >
+                      {{ diagram.title }}
+                    </span>
+                    <span class="mt-0.5 block truncate text-xs text-slate-500">
+                      {{ diagram.topicTitle }}
+                    </span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </aside>
+      }
+
+      <section
+        class="card flex min-w-0 flex-col overflow-hidden"
+        [ngClass]="fullscreen() ? 'min-h-[calc(100vh-1.5rem)]' : ''"
+        aria-label="Diagram viewer"
+      >
+        @if (selected(); as diagram) {
+          <div
+            class="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-start sm:justify-between"
+          >
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="badge bg-indigo-50 text-indigo-700 ring-1 ring-inset ring-indigo-100">
+                  <app-icon name="diagram" [size]="13" />
+                  {{ typeLabel(diagram.diagramType) }}
+                </span>
+                <span class="badge bg-slate-100 text-slate-600">{{ diagram.categoryName }}</span>
+                <span class="text-xs font-medium text-slate-400">
+                  {{ selectedIndex() + 1 }} / {{ filtered().length }}
+                </span>
+              </div>
+              <h2 class="mt-2 text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                {{ diagram.title }}
+              </h2>
+              @if (diagram.description) {
+                <p class="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
+                  {{ diagram.description }}
+                </p>
+              }
+            </div>
+            <a
+              [routerLink]="['/topics', diagram.topicSlug]"
+              class="btn-secondary max-w-full shrink-0 justify-start px-3 py-1.5 text-xs sm:max-w-xs"
+              title="Open the related revision sheet"
+            >
+              <app-icon name="book" [size]="15" />
+              <span class="truncate">{{ diagram.topicTitle }}</span>
+              <app-icon name="arrow-right" [size]="14" />
+            </a>
+          </div>
+
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5"
+          >
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5 text-xs"
+                [disabled]="!hasPrev()"
+                (click)="goPrevious()"
+                aria-label="Previous diagram"
+              >
+                <app-icon name="chevron-left" [size]="17" />
+                <span class="hidden sm:inline">Previous</span>
+              </button>
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5 text-xs"
+                [disabled]="!hasNext()"
+                (click)="goNext()"
+                aria-label="Next diagram"
+              >
+                <span class="hidden sm:inline">Next</span>
+                <app-icon name="chevron-right" [size]="17" />
+              </button>
+            </div>
+
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5"
+                [disabled]="!canZoomOut()"
+                (click)="zoomOut()"
+                aria-label="Zoom out"
+              >
+                <app-icon name="zoom-out" [size]="18" />
+              </button>
+              <span
+                class="w-12 text-center text-xs font-semibold tabular-nums text-slate-600"
+                aria-live="polite"
+                aria-label="Zoom level"
+              >
+                {{ zoomPercent() }}%
+              </span>
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5"
+                [disabled]="!canZoomIn()"
+                (click)="zoomIn()"
+                aria-label="Zoom in"
+              >
+                <app-icon name="zoom-in" [size]="18" />
+              </button>
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5 text-xs"
+                [disabled]="!isTransformed()"
+                (click)="resetView()"
+                aria-label="Reset zoom and pan"
+              >
+                <app-icon name="refresh" [size]="17" />
+                <span class="hidden md:inline">Reset</span>
+              </button>
+              <button
+                type="button"
+                class="btn-ghost px-2.5 py-1.5 text-xs"
+                (click)="toggleFullscreen()"
+                [attr.aria-label]="fullscreen() ? 'Exit fullscreen' : 'Enter fullscreen'"
+              >
+                <app-icon [name]="fullscreen() ? 'shrink' : 'expand'" [size]="17" />
+                <span class="hidden md:inline">{{ fullscreen() ? 'Exit' : 'Fullscreen' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="diagram-viewport relative flex touch-none select-none items-center justify-center overflow-hidden p-4"
+            [ngClass]="fullscreen() ? 'min-h-[360px] flex-1' : 'h-[420px] sm:h-[500px]'"
+            [class.cursor-grab]="zoom() > 1 && !dragging()"
+            [class.cursor-grabbing]="dragging()"
+            style="
+              background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+              background-size: 18px 18px;
+            "
+            aria-label="Diagram viewport"
+            (pointerdown)="startPan($event)"
+            (pointermove)="movePan($event)"
+            (pointerup)="endPan($event)"
+            (pointercancel)="endPan($event)"
+          >
+            <div
+              class="w-full origin-center"
+              [class.transition-transform]="!dragging()"
+              [class.duration-150]="!dragging()"
+              [class.ease-out]="!dragging()"
+              [style.transform]="viewTransform()"
+            >
+              <app-diagram-view [code]="diagram.mermaidCode" />
+            </div>
+
+            @if (zoom() > 1) {
+              <span
+                class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/80 px-3 py-1 text-[11px] font-medium text-white"
+              >
+                Drag to pan
+              </span>
+            }
+          </div>
+
+          <div class="border-t border-slate-200">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              [attr.aria-expanded]="showSource()"
+              (click)="toggleSource()"
+            >
+              <span class="flex items-center gap-2">
+                <app-icon name="code" [size]="16" />
+                Mermaid source
+              </span>
+              <span class="text-xs font-semibold text-indigo-600">
+                {{ showSource() ? 'Hide' : 'Show' }}
+              </span>
+            </button>
+            @if (showSource()) {
+              <pre
+                class="max-h-64 overflow-auto border-t border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100"
+              ><code>{{ diagram.mermaidCode }}</code></pre>
+            }
+          </div>
+        } @else {
+          <div class="flex flex-col items-center gap-3 px-6 py-16 text-center">
+            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+              <app-icon name="filter" [size]="22" />
+            </span>
+            <h2 class="text-base font-semibold text-slate-900">No diagrams match these filters</h2>
+            <p class="max-w-md text-sm text-slate-500">
+              Try a different keyword, category or diagram type.
+            </p>
+            @if (hasFilters()) {
+              <button type="button" class="btn-secondary mt-1" (click)="clearFilters()">
+                Clear filters
+              </button>
+            }
+          </div>
+        }
+      </section>
+    </div>
+  }
+</div>

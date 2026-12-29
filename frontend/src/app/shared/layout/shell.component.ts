@@ -31,7 +31,7 @@ export class ShellComponent {
       items: [
         { label: 'Dashboard', route: '/', icon: 'home', available: true },
         { label: 'Topics', route: '/topics', icon: 'book', available: true },
-        { label: 'Diagrams', route: '/diagrams', icon: 'diagram', available: false },
+        { label: 'Diagrams', route: '/diagrams', icon: 'diagram', available: true },
         { label: 'Quiz', route: '/quiz', icon: 'quiz', available: false },
       ],
     },
