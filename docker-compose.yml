@@ -1,0 +1,28 @@
+name: springmaster
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: springmaster-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-springmaster}
+      MYSQL_USER: ${MYSQL_USER:-springmaster}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-springmaster}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-springmaster-root}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  mysql-data:
