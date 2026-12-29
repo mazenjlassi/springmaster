@@ -30,7 +30,7 @@ export class ShellComponent {
       label: 'Revision',
       items: [
         { label: 'Dashboard', route: '/', icon: 'home', available: true },
-        { label: 'Topics', route: '/topics', icon: 'book', available: false },
+        { label: 'Topics', route: '/topics', icon: 'book', available: true },
         { label: 'Diagrams', route: '/diagrams', icon: 'diagram', available: false },
         { label: 'Quiz', route: '/quiz', icon: 'quiz', available: false },
       ],
